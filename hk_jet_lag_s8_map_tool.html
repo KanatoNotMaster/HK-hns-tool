@@ -1,0 +1,2637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#4f46e5" />
+  <link rel="manifest" href='data:application/manifest+json,{"name":"HK Jet Lag S8 Map","short_name":"HK Jet Lag","start_url":".","display":"standalone","background_color":"#0f172a","theme_color":"#4f46e5"}' />
+  <title>HK Jet Lag S8 — Map Drawer</title>
+
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet CSS & JS (cdnjs for high reliability) -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+  <!-- Turf.js v6.5.0 -->
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+
+  <style>
+    * {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: #e2e8f0;
+    }
+    #map {
+      position: fixed;
+      inset: 0;
+      height: 100vh;
+      width: 100vw;
+      z-index: 1;
+      background: #dbeafe;
+    }
+    .drawer-transition {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.45);
+      border-radius: 9999px;
+    }
+    .leaflet-control-attribution {
+      font-size: 10px !important;
+      background: rgba(255, 255, 255, 0.75) !important;
+    }
+    @keyframes pulseBorder {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.6); }
+      50% { box-shadow: 0 0 0 8px rgba(79, 70, 229, 0); }
+    }
+    .pick-banner {
+      animation: pulseBorder 1.8s infinite;
+    }
+  </style>
+</head>
+<body class="text-slate-900 select-none">
+
+  <!-- FULLSCREEN MAP -->
+  <div id="map"></div>
+
+  <!-- TOP FLOATING BAR -->
+  <div class="fixed top-3 left-3 right-3 z-[1000] pointer-events-none flex items-start justify-between gap-2">
+    <div class="pointer-events-auto bg-white/95 backdrop-blur-md shadow-lg border border-slate-200/80 rounded-2xl px-3.5 py-2 flex items-center gap-2.5 max-w-[68%]">
+      <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 font-bold text-sm shadow-sm">
+        S8
+      </div>
+      <div class="min-w-0">
+        <div class="font-bold text-sm text-slate-900 leading-tight truncate">HK Jet Lag Map</div>
+        <div id="statusSubtitle" class="text-[11px] text-slate-500 truncate">0 active question layers</div>
+      </div>
+    </div>
+
+    <div class="pointer-events-auto flex gap-1.5">
+      <button id="btnLocate" title="My GPS Location" class="bg-white/95 hover:bg-slate-50 active:scale-95 backdrop-blur-md shadow-lg border border-slate-200/80 rounded-xl p-2.5 text-slate-700 transition">
+        <i data-lucide="locate-fixed" class="w-5 h-5"></i>
+      </button>
+      <button id="btnLayersPopover" title="Map Overlays" class="bg-white/95 hover:bg-slate-50 active:scale-95 backdrop-blur-md shadow-lg border border-slate-200/80 rounded-xl p-2.5 text-slate-700 transition">
+        <i data-lucide="layers" class="w-5 h-5"></i>
+      </button>
+      <button id="btnSaveLoad" title="Save / Share" class="bg-white/95 hover:bg-slate-50 active:scale-95 backdrop-blur-md shadow-lg border border-slate-200/80 rounded-xl p-2.5 text-slate-700 transition">
+        <i data-lucide="share-2" class="w-5 h-5"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- TAP-TO-PICK INSTRUCTION BANNER -->
+  <div id="pickBanner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-[1001] bg-indigo-600 text-white px-4 py-2 rounded-full shadow-xl text-xs sm:text-sm font-semibold flex items-center gap-2 pick-banner whitespace-nowrap">
+    <i data-lucide="crosshair" class="w-4 h-4 shrink-0"></i>
+    <span id="pickBannerText">Tap anywhere on the map to place pin</span>
+    <button id="btnCancelPick" class="ml-1 bg-white/20 hover:bg-white/30 rounded-full px-2 py-0.5 text-xs">Cancel</button>
+  </div>
+
+  <!-- OVERLAYS POPOVER -->
+  <div id="overlaysPopover" class="hidden fixed top-16 right-3 z-[1002] w-72 bg-white/95 backdrop-blur-md shadow-2xl border border-slate-200 rounded-2xl p-3.5 space-y-3">
+    <div class="flex items-center justify-between border-b border-slate-100 pb-2">
+      <span class="font-bold text-sm text-slate-800">Map Overlays</span>
+      <button id="btnCloseOverlays" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <div class="space-y-2 text-xs">
+      <label class="flex items-center justify-between p-2 rounded-xl bg-slate-50 hover:bg-slate-100 cursor-pointer">
+        <span class="flex items-center gap-2 font-medium text-slate-700">
+          <span class="w-3 h-3 rounded-sm bg-slate-900/70 border border-black inline-block"></span>
+          Rule 43 Darkened Zones (KML)
+        </span>
+        <input type="checkbox" id="chkDarkened" checked class="w-4 h-4 accent-indigo-600 rounded" />
+      </label>
+
+      <label class="flex items-center justify-between p-2 rounded-xl bg-slate-50 hover:bg-slate-100 cursor-pointer">
+        <span class="flex items-center gap-2 font-medium text-slate-700">
+          <span class="w-3 h-3 rounded-sm bg-rose-500/40 border border-rose-600 inline-block"></span>
+          Rule 2 & 3 No-Hiding (Lantau/MW/DB)
+        </span>
+        <input type="checkbox" id="chkNoHiding" checked class="w-4 h-4 accent-indigo-600 rounded" />
+      </label>
+
+      <label class="flex items-center justify-between p-2 rounded-xl bg-slate-50 hover:bg-slate-100 cursor-pointer">
+        <span class="flex items-center gap-2 font-medium text-slate-700">
+          <span class="w-3 h-3 rounded-full bg-indigo-600 inline-block"></span>
+          MTR Stations (98)
+        </span>
+        <input type="checkbox" id="chkMtrStations" class="w-4 h-4 accent-indigo-600 rounded" />
+      </label>
+
+      <label class="flex items-center justify-between p-2 rounded-xl bg-slate-50 hover:bg-slate-100 cursor-pointer">
+        <span class="flex items-center gap-2 font-medium text-slate-700">
+          <span class="w-3 h-3 rounded-sm bg-emerald-500/30 border border-emerald-600 inline-block"></span>
+          18 District Borders
+        </span>
+        <input type="checkbox" id="chkDistricts" class="w-4 h-4 accent-indigo-600 rounded" />
+      </label>
+
+      <div class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-emerald-50/70 border border-emerald-100">
+        <div class="min-w-0">
+          <div class="text-[10px] font-semibold text-emerald-800 uppercase tracking-wide">Boundary Source</div>
+          <div id="districtSourceStatus" class="text-[11px] font-semibold text-emerald-700 truncate">Loading official HKSAR…</div>
+        </div>
+        <label class="shrink-0 ml-2 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer transition">
+          Load JSON
+          <input id="fileImportDistricts" type="file" accept=".json,.geojson" class="hidden" />
+        </label>
+      </div>
+
+      <div class="flex items-center justify-between p-2 rounded-xl bg-slate-50">
+        <span class="flex items-center gap-2 font-medium text-slate-700">
+          <span class="w-3 h-3 rounded-full bg-amber-500 inline-block"></span>
+          400m Hiding Zone Tool
+        </span>
+        <div class="flex gap-1">
+          <button id="btnHidingZoneTool" class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 font-semibold hover:bg-amber-200">Drop</button>
+          <button id="btnClearHidingZone" class="hidden px-2 py-1 rounded-lg bg-slate-200 text-slate-700 font-semibold hover:bg-slate-300">Clear</button>
+        </div>
+      </div>
+
+      <div class="pt-1 border-t border-slate-100">
+        <div class="text-[11px] font-semibold text-slate-500 mb-1.5">Basemap Style (No API Key)</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button data-basemap="street" class="basemap-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-600 text-white">Street (Esri)</button>
+          <button data-basemap="osm" class="basemap-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700">OpenStreetMap</button>
+          <button data-basemap="hk_en" class="basemap-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700">HK Gov EN</button>
+          <button data-basemap="hk_tc" class="basemap-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700">HK Gov 中</button>
+        </div>
+      </div>
+
+      <div class="pt-1 border-t border-slate-100">
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-[11px] font-semibold text-slate-500">Shading Opacity</span>
+          <span id="opacityVal" class="text-[11px] font-bold text-slate-700">45%</span>
+        </div>
+        <input id="shadeOpacity" type="range" min="15" max="80" value="45" class="w-full accent-indigo-600" />
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING OPEN DRAWER BUTTON (MOBILE) -->
+  <button id="btnOpenDrawer" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[1000] md:hidden bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white shadow-xl rounded-full px-5 py-3 font-semibold text-sm flex items-center gap-2 transition">
+    <i data-lucide="plus-circle" class="w-4 h-4"></i>
+    <span>Draw Question</span>
+  </button>
+
+  <!-- MAIN CONTROL PANEL -->
+  <aside id="controlDrawer"
+    class="drawer-transition fixed z-[1001] bg-white/95 backdrop-blur-md shadow-2xl border-slate-200 flex flex-col
+           bottom-0 left-0 right-0 h-[72vh] rounded-t-3xl border-t translate-y-full
+           md:translate-y-0 md:top-20 md:bottom-4 md:left-3 md:right-auto md:w-[375px] md:h-auto md:rounded-2xl md:border">
+
+    <!-- Header Tabs -->
+    <div class="px-4 pt-2.5 pb-2 border-b border-slate-100 flex items-center justify-between shrink-0">
+      <div class="flex items-center gap-1.5">
+        <button data-tab="draw" class="tab-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 text-white transition">Draw</button>
+        <button data-tab="active" class="tab-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition flex items-center gap-1.5">
+          Layers <span id="layerCountBadge" class="bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">0</span>
+        </button>
+        <button data-tab="pois" class="tab-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">POIs</button>
+      </div>
+      <button id="btnCloseDrawer" class="md:hidden p-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200">
+        <i data-lucide="chevron-down" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <!-- TAB 1: DRAW QUESTION -->
+    <div id="tab-draw" class="tab-panel flex-1 overflow-y-auto p-4 space-y-4">
+      <div>
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Question Type</label>
+        <div class="grid grid-cols-5 gap-1 bg-slate-100 p-1 rounded-xl">
+          <button data-qtype="radar" class="qtype-btn py-2 rounded-lg text-[11px] font-semibold bg-white text-indigo-700 shadow-sm">Radar</button>
+          <button data-qtype="thermo" class="qtype-btn py-2 rounded-lg text-[11px] font-semibold text-slate-600">Thermo</button>
+          <button data-qtype="tentacles" class="qtype-btn py-2 rounded-lg text-[11px] font-semibold text-slate-600">Tentacle</button>
+          <button data-qtype="matching" class="qtype-btn py-2 rounded-lg text-[11px] font-semibold text-slate-600">Match</button>
+          <button data-qtype="measuring" class="qtype-btn py-2 rounded-lg text-[11px] font-semibold text-slate-600">Measure</button>
+        </div>
+      </div>
+
+      <div id="questionForm" class="space-y-3.5"></div>
+    </div>
+
+    <!-- TAB 2: ACTIVE LAYERS -->
+    <div id="tab-active" class="tab-panel hidden flex-1 overflow-y-auto p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Drawn Questions</span>
+        <button id="btnClearAllLayers" class="text-xs font-semibold text-rose-600 hover:bg-rose-50 px-2.5 py-1 rounded-lg">Clear All</button>
+      </div>
+      <div id="activeLayersList" class="space-y-2"></div>
+    </div>
+
+    <!-- TAB 3: CUSTOM POI MANAGER (Rule 27) -->
+    <div id="tab-pois" class="tab-panel hidden flex-1 overflow-y-auto p-4 space-y-3">
+      <div class="text-xs text-slate-600 bg-indigo-50 border border-indigo-100 rounded-xl p-2.5 leading-relaxed">
+        <strong>Rule 27 Helper:</strong> Preview any category's pins on the map, or add/remove custom pins so everyone matches Google Maps.
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-700 mb-1">Select Category</label>
+        <select id="poiManagerSelect" class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+      </div>
+      <div class="flex gap-2">
+        <button id="btnShowPoiCategory" class="flex-1 py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold">Show on Map</button>
+        <button id="btnAddCustomPoi" class="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">+ Add Pin on Map</button>
+      </div>
+      <div id="poiListContainer" class="space-y-1.5 max-h-64 overflow-y-auto pr-1"></div>
+    </div>
+  </aside>
+
+  <!-- SAVE / LOAD / SHARE MODAL -->
+  <div id="modalShare" class="hidden fixed inset-0 z-[2000] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base text-slate-900">Save, Load & Share Board</h3>
+        <button id="btnCloseShare" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p class="text-xs text-slate-500">Your board auto-saves to this phone. Copy the code below to send your shaded map to teammates, or paste a code to load it.</p>
+      <textarea id="shareCodeBox" rows="4" class="w-full rounded-xl border border-slate-200 p-2.5 text-xs font-mono bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnCopyState" class="py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Copy Share Code</button>
+        <button id="btnLoadState" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">Load Code</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100">
+        <button id="btnDownloadJson" class="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Export JSON File</button>
+        <label class="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold text-center cursor-pointer">
+          Import JSON File
+          <input id="fileImportJson" type="file" accept=".json" class="hidden" />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- CUSTOM POI NAME MODAL -->
+  <div id="modalAddPoi" class="hidden fixed inset-0 z-[2000] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-5 space-y-3">
+      <h3 class="font-bold text-base text-slate-900">Name Custom Pin</h3>
+      <p id="addPoiCoordsText" class="text-xs text-slate-500"></p>
+      <input id="inputPoiName" type="text" placeholder="e.g. Victoria Park" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+      <div class="flex gap-2 justify-end pt-1">
+        <button id="btnCancelPoiModal" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold">Cancel</button>
+        <button id="btnConfirmPoiModal" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold">Save Pin</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="hidden fixed bottom-20 md:bottom-6 right-4 z-[2100] bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-xl"></div>
+
+<script>
+/* ============================================================================
+   1. PRE-BAKED HONG KONG S8 DATA
+   ============================================================================ */
+
+const HK_BBOX = [113.78, 22.13, 114.48, 22.58];
+const WORLD_POLY = turf.bboxPolygon(HK_BBOX);
+
+// Rule 43 Darkened Zones — Exact polygons from uploaded KML
+const DARKENED_ZONES_KML = [
+  {
+    name: "Banned Zone 1 (HK Island North)",
+    coords: [[
+      [114.1256513,22.2837002],[114.1259195,22.2804241],[114.1287196,22.2780909],[114.1305864,22.2761649],
+      [114.132582,22.2776342],[114.1355317,22.2828462],[114.1377741,22.2813769],[114.1399735,22.2811585],
+      [114.148716,22.2806961],[114.1517559,22.2774086],[114.1552106,22.2762668],[114.1574208,22.2765845],
+      [114.1584293,22.2761278],[114.1739073,22.2725816],[114.1880012,22.2747426],[114.1955972,22.2843131],
+      [114.1993669,22.282011],[114.2037872,22.2858827],[114.2136792,22.2794893],[114.2252234,22.2754784],
+      [114.2320899,22.2612208],[114.2379693,22.2607839],[114.243162,22.2644776],[114.2440418,22.2729963],
+      [114.2351154,22.2845127],[114.2011265,22.2947576],[114.1273979,22.2898338],[114.1256513,22.2837002]
+    ]]
+  },
+  {
+    name: "Banned Zone 2 (Kowloon)",
+    coords: [[
+      [114.1735184,22.2932708],[114.1934286,22.3005609],[114.1959606,22.3207299],[114.1986643,22.3186655],
+      [114.2010246,22.3222782],[114.2108964,22.3130152],[114.2139863,22.3153179],[114.2362164,22.2909237],
+      [114.2433189,22.2975747],[114.2411731,22.3024585],[114.238963,22.303868],[114.2399286,22.3090097],
+      [114.2399071,22.3100817],[114.2386197,22.3102405],[114.2379759,22.3119675],[114.2389844,22.3128608],
+      [114.2408513,22.3140122],[114.2390274,22.3158781],[114.2368172,22.3154613],[114.2298352,22.3124196],
+      [114.2292987,22.3169257],[114.2285477,22.3181366],[114.2276465,22.3182557],[114.2227112,22.3179778],
+      [114.2247068,22.3219279],[114.2257582,22.3226028],[114.2258226,22.3241114],[114.2240281,22.3270332],
+      [114.2258258,22.3292361],[114.2247959,22.33134],[114.2206545,22.3332653],[114.2136394,22.3321183],
+      [114.1988475,22.3430386],[114.1817243,22.3445866],[114.1463077,22.3404054],[114.1209018,22.3213509],
+      [114.159013,22.3164581],[114.154464,22.3029591],[114.1538632,22.2980356],[114.1669953,22.3005768],
+      [114.1677678,22.2929531],[114.1735184,22.2932708]
+    ]]
+  },
+  {
+    name: "Banned Zone 3 (Tsuen Wan / Kwai Tsing)",
+    coords: [[
+      [114.105358,22.3746328],[114.1056155,22.3722121],[114.1125678,22.3650289],[114.1114508,22.3617757],
+      [114.1156565,22.347249],[114.1198622,22.3485192],[114.1269452,22.3281397],[114.1322667,22.3300849],
+      [114.1463077,22.3404054],[114.1362014,22.3609622],[114.1344848,22.3690583],[114.1363731,22.3723919],
+      [114.1374889,22.3792176],[114.136931,22.3804478],[114.1338411,22.3804875],[114.1230578,22.3881504],
+      [114.12044,22.3862457],[114.1155262,22.3778132],[114.1047715,22.3806157],[114.103012,22.3780561],
+      [114.105358,22.3746328]
+    ]]
+  },
+  {
+    name: "Banned Zone 4 (Tuen Mun)",
+    coords: [[
+      [113.9779989,22.4286406],[113.9592264,22.4046303],[113.9601163,22.3854234],[113.9791707,22.3861376],
+      [113.9830888,22.3839596],[113.9863251,22.4039678],[113.9925634,22.4191303],[113.985697,22.4219073],
+      [113.9779989,22.4286406]
+    ]]
+  },
+  {
+    name: "Banned Zone 5 (Yuen Long / Tin Shui Wai)",
+    coords: [[
+      [114.0050605,22.4351304],[114.0138152,22.4156128],[114.0193942,22.4094237],[114.0299514,22.4121215],
+      [114.0414527,22.4191039],[114.0423238,22.446305],[114.0581166,22.4775963],[114.0449845,22.4880649],
+      [113.998121,22.4890165],[114.0146863,22.4635181],[114.0001809,22.4539996],[113.9991968,22.4427582],
+      [113.9987247,22.4384346],[114.0018146,22.4351423],[114.0050605,22.4351304]
+    ]]
+  },
+  {
+    name: "Banned Zone 6 (Tai Po)",
+    coords: [[
+      [114.1780662,22.4480901],[114.1739034,22.4503906],[114.1656207,22.4505492],[114.1594409,22.4486454],
+      [114.1585826,22.4428941],[114.1700839,22.4423785],[114.178667,22.4452343],[114.179697,22.4455516],
+      [114.1793536,22.4462656],[114.1780662,22.4464242],[114.1780662,22.4480901]
+    ]]
+  }
+];
+
+// Rule 2 & 3 No-Hiding Zones
+const NO_HIDING_ZONES = [
+  {
+    name: "Lantau Island (Rule 3: No Hiding)",
+    coords: [[
+      [113.835,22.220],[113.855,22.265],[113.905,22.295],[113.930,22.325],[113.960,22.310],
+      [114.035,22.340],[114.055,22.320],[114.045,22.280],[114.010,22.255],[113.950,22.210],
+      [113.890,22.195],[113.835,22.220]
+    ]]
+  },
+  {
+    name: "Ma Wan (Rule 2: Prohibited)",
+    coords: [[
+      [114.053,22.356],[114.066,22.356],[114.066,22.343],[114.053,22.343],[114.053,22.356]
+    ]]
+  },
+  {
+    name: "Discovery Bay (Rule 2: Prohibited)",
+    coords: [[
+      [114.000,22.312],[114.026,22.312],[114.026,22.288],[114.000,22.288],[114.000,22.312]
+    ]]
+  }
+];
+
+// District -> Layer 1 Region lookup
+const DISTRICT_TO_REGION = {
+  "Central and Western": "Hong Kong Island",
+  "Wan Chai": "Hong Kong Island",
+  "Eastern": "Hong Kong Island",
+  "Southern": "Hong Kong Island",
+  "Yau Tsim Mong": "Kowloon",
+  "Sham Shui Po": "Kowloon",
+  "Kowloon City": "Kowloon",
+  "Wong Tai Sin": "Kowloon",
+  "Kwun Tong": "Kowloon",
+  "Kwai Tsing": "New Territories",
+  "Tsuen Wan": "New Territories",
+  "Tuen Mun": "New Territories",
+  "Yuen Long": "New Territories",
+  "North": "New Territories",
+  "Tai Po": "New Territories",
+  "Sha Tin": "New Territories",
+  "Sai Kung": "New Territories",
+  "Islands": "New Territories"
+};
+
+// Official HKSAR HAD District Code (地區號碼) & Traditional Chinese (地區) mappings
+const DISTRICT_CODE_MAP = {
+  A: "Central and Western",
+  B: "Wan Chai",
+  C: "Eastern",
+  D: "Southern",
+  E: "Yau Tsim Mong",
+  F: "Sham Shui Po",
+  G: "Kowloon City",
+  H: "Wong Tai Sin",
+  J: "Kwun Tong",
+  K: "Tsuen Wan",
+  L: "Tuen Mun",
+  M: "Yuen Long",
+  N: "North",
+  P: "Tai Po",
+  Q: "Sai Kung",
+  R: "Sha Tin",
+  S: "Kwai Tsing",
+  T: "Islands"
+};
+
+const DISTRICT_ZH_MAP = {
+  "中西區": "Central and Western",
+  "灣仔區": "Wan Chai",
+  "東區": "Eastern",
+  "南區": "Southern",
+  "油尖旺區": "Yau Tsim Mong",
+  "深水埗區": "Sham Shui Po",
+  "九龍城區": "Kowloon City",
+  "黃大仙區": "Wong Tai Sin",
+  "觀塘區": "Kwun Tong",
+  "荃灣區": "Tsuen Wan",
+  "屯門區": "Tuen Mun",
+  "元朗區": "Yuen Long",
+  "北區": "North",
+  "大埔區": "Tai Po",
+  "西貢區": "Sai Kung",
+  "沙田區": "Sha Tin",
+  "葵青區": "Kwai Tsing",
+  "離島區": "Islands"
+};
+
+let regionFeatureCache = {};
+
+function resolveDistrictKey(props = {}) {
+  // 1. Exact HKSAR HAD District Code (地區號碼: A–T)
+  const code = String(props["地區號碼"] || props.CODE || props.code || "").trim().toUpperCase();
+  if (DISTRICT_CODE_MAP[code]) return DISTRICT_CODE_MAP[code];
+
+  // 2. Traditional Chinese name (地區)
+  const zh = String(props["地區"] || props.CNAME || "").trim();
+  if (DISTRICT_ZH_MAP[zh]) return DISTRICT_ZH_MAP[zh];
+
+  // 3. English name (District / ENAME / name), normalizing "&" -> "and" and stripping "District"
+  const rawEn = String(props.District || props.ENAME || props.DISTRICT || props.name || props.Name || "").trim();
+  if (!rawEn) return null;
+  const norm = rawEn.toLowerCase().replace(/&/g, "and").replace(/\bdistrict\b/g, "").replace(/\s+/g, " ").trim();
+  return Object.keys(DISTRICT_TO_REGION).find(k => {
+    const kn = k.toLowerCase();
+    return kn === norm || norm.includes(kn) || kn.includes(norm);
+  }) || null;
+}
+
+// Strictly non-overlapping 18 Districts offline fallback (upgraded automatically on load or via JSON import)
+let ADMIN_LAYER_2 = [
+  // HK Island (4)
+  { name: "Central and Western", region: "Hong Kong Island", coords: [[[114.112,22.290],[114.165,22.290],[114.165,22.266],[114.112,22.266],[114.112,22.290]]] },
+  { name: "Wan Chai",            region: "Hong Kong Island", coords: [[[114.165,22.290],[114.196,22.290],[114.196,22.266],[114.165,22.266],[114.165,22.290]]] },
+  { name: "Eastern",             region: "Hong Kong Island", coords: [[[114.196,22.290],[114.260,22.290],[114.260,22.256],[114.196,22.256],[114.196,22.290]]] },
+  { name: "Southern",            region: "Hong Kong Island", coords: [[[114.112,22.266],[114.196,22.266],[114.196,22.256],[114.260,22.256],[114.260,22.190],[114.112,22.190],[114.112,22.266]]] },
+  // Kowloon (5)
+  { name: "Yau Tsim Mong",       region: "Kowloon", coords: [[[114.152,22.326],[114.180,22.326],[114.180,22.293],[114.152,22.293],[114.152,22.326]]] },
+  { name: "Sham Shui Po",        region: "Kowloon", coords: [[[114.132,22.345],[114.178,22.345],[114.178,22.326],[114.132,22.326],[114.132,22.345]]] },
+  { name: "Kowloon City",        region: "Kowloon", coords: [[[114.178,22.345],[114.180,22.345],[114.180,22.333],[114.205,22.333],[114.212,22.305],[114.180,22.293],[114.180,22.326],[114.178,22.326],[114.178,22.345]]] },
+  { name: "Wong Tai Sin",        region: "Kowloon", coords: [[[114.180,22.356],[114.218,22.356],[114.218,22.333],[114.180,22.333],[114.180,22.356]]] },
+  { name: "Kwun Tong",           region: "Kowloon", coords: [[[114.205,22.333],[114.245,22.333],[114.245,22.290],[114.212,22.305],[114.205,22.333]]] },
+  // New Territories (9)
+  { name: "Kwai Tsing",          region: "New Territories", coords: [[[114.080,22.368],[114.148,22.368],[114.148,22.345],[114.132,22.345],[114.132,22.326],[114.080,22.326],[114.080,22.368]]] },
+  { name: "Tsuen Wan",           region: "New Territories", coords: [[[114.045,22.415],[114.148,22.415],[114.148,22.368],[114.080,22.368],[114.080,22.340],[114.045,22.340],[114.045,22.415]]] },
+  { name: "Tuen Mun",            region: "New Territories", coords: [[[113.890,22.435],[114.045,22.435],[114.045,22.355],[113.890,22.355],[113.890,22.435]]] },
+  { name: "Yuen Long",           region: "New Territories", coords: [[[113.940,22.520],[114.095,22.520],[114.095,22.415],[114.045,22.415],[114.045,22.435],[113.940,22.435],[113.940,22.520]]] },
+  { name: "North",               region: "New Territories", coords: [[[114.095,22.565],[114.310,22.565],[114.310,22.475],[114.095,22.475],[114.095,22.565]]] },
+  { name: "Tai Po",              region: "New Territories", coords: [[[114.095,22.475],[114.395,22.475],[114.395,22.415],[114.095,22.415],[114.095,22.475]]] },
+  { name: "Sha Tin",             region: "New Territories", coords: [[[114.148,22.415],[114.245,22.415],[114.245,22.356],[114.180,22.356],[114.180,22.345],[114.148,22.345],[114.148,22.415]]] },
+  { name: "Sai Kung",            region: "New Territories", coords: [[[114.245,22.415],[114.410,22.415],[114.410,22.255],[114.260,22.255],[114.260,22.290],[114.245,22.290],[114.245,22.415]]] },
+  { name: "Islands",             region: "New Territories", coords: [[[113.820,22.355],[114.080,22.355],[114.080,22.326],[114.112,22.326],[114.112,22.150],[113.820,22.150],[113.820,22.355]]] }
+];
+
+// All 98 MTR Heavy Rail Stations (9 Main Lines + Airport Express)
+// interchange = strictly MTR-to-MTR (no walking-only interchanges like Central/HK or TST/East TST)
+const MTR_STATIONS = [
+  // Island Line (ISL)
+  { name:"Kennedy Town", zh:"堅尼地城", lat:22.2812, lng:114.1289, lines:["ISL"], interchange:false, color:"Blue" },
+  { name:"HKU", zh:"香港大學", lat:22.2841, lng:114.1355, lines:["ISL"], interchange:false, color:"Green" },
+  { name:"Sai Ying Pun", zh:"西營盤", lat:22.2858, lng:114.1427, lines:["ISL"], interchange:false, color:"Purple" },
+  { name:"Sheung Wan", zh:"上環", lat:22.2864, lng:114.1516, lines:["ISL"], interchange:false, color:"Brown" },
+  { name:"Central", zh:"中環", lat:22.2819, lng:114.1583, lines:["ISL","TWL"], interchange:true, color:"Red" },
+  { name:"Admiralty", zh:"金鐘", lat:22.2790, lng:114.1646, lines:["ISL","TWL","SIL","EAL"], interchange:true, color:"Blue" },
+  { name:"Wan Chai", zh:"灣仔", lat:22.2776, lng:114.1731, lines:["ISL"], interchange:false, color:"Green" },
+  { name:"Causeway Bay", zh:"銅鑼灣", lat:22.2804, lng:114.1850, lines:["ISL"], interchange:false, color:"Purple" },
+  { name:"Tin Hau", zh:"天后", lat:22.2827, lng:114.1917, lines:["ISL"], interchange:false, color:"Orange" },
+  { name:"Fortress Hill", zh:"炮台山", lat:22.2882, lng:114.1939, lines:["ISL"], interchange:false, color:"Green" },
+  { name:"North Point", zh:"北角", lat:22.2910, lng:114.2007, lines:["ISL","TKL"], interchange:true, color:"Orange" },
+  { name:"Quarry Bay", zh:"鰂魚涌", lat:22.2879, lng:114.2096, lines:["ISL","TKL"], interchange:true, color:"Teal" },
+  { name:"Tai Koo", zh:"太古", lat:22.2846, lng:114.2165, lines:["ISL"], interchange:false, color:"Red" },
+  { name:"Sai Wan Ho", zh:"西灣河", lat:22.2820, lng:114.2220, lines:["ISL"], interchange:false, color:"Yellow" },
+  { name:"Shau Kei Wan", zh:"筲箕灣", lat:22.2791, lng:114.2289, lines:["ISL"], interchange:false, color:"Blue" },
+  { name:"Heng Fa Chuen", zh:"杏花邨", lat:22.2768, lng:114.2396, lines:["ISL"], interchange:false, color:"Red" },
+  { name:"Chai Wan", zh:"柴灣", lat:22.2643, lng:114.2371, lines:["ISL"], interchange:false, color:"Green" },
+
+  // South Island Line (SIL)
+  { name:"Ocean Park", zh:"海洋公園", lat:22.2486, lng:114.1743, lines:["SIL"], interchange:false, color:"Blue" },
+  { name:"Wong Chuk Hang", zh:"黃竹坑", lat:22.2481, lng:114.1681, lines:["SIL"], interchange:false, color:"Yellow" },
+  { name:"Lei Tung", zh:"利東", lat:22.2423, lng:114.1559, lines:["SIL"], interchange:false, color:"Orange" },
+  { name:"South Horizons", zh:"海怡半島", lat:22.2426, lng:114.1492, lines:["SIL"], interchange:false, color:"Green" },
+
+  // Tsuen Wan Line (TWL)
+  { name:"Tsim Sha Tsui", zh:"尖沙咀", lat:22.2974, lng:114.1722, lines:["TWL"], interchange:false, color:"Black" },
+  { name:"Jordan", zh:"佐敦", lat:22.3049, lng:114.1717, lines:["TWL"], interchange:false, color:"Green" },
+  { name:"Yau Ma Tei", zh:"油麻地", lat:22.3131, lng:114.1707, lines:["TWL","KTL"], interchange:true, color:"Grey" },
+  { name:"Mong Kok", zh:"旺角", lat:22.3193, lng:114.1694, lines:["TWL","KTL"], interchange:true, color:"Red" },
+  { name:"Prince Edward", zh:"太子", lat:22.3245, lng:114.1683, lines:["TWL","KTL"], interchange:true, color:"Purple" },
+  { name:"Sham Shui Po", zh:"深水埗", lat:22.3308, lng:114.1622, lines:["TWL"], interchange:false, color:"Green" },
+  { name:"Cheung Sha Wan", zh:"長沙灣", lat:22.3354, lng:114.1563, lines:["TWL"], interchange:false, color:"Brown" },
+  { name:"Lai Chi Kok", zh:"荔枝角", lat:22.3372, lng:114.1483, lines:["TWL"], interchange:false, color:"Orange" },
+  { name:"Mei Foo", zh:"美孚", lat:22.3380, lng:114.1376, lines:["TWL","TML"], interchange:true, color:"Blue" },
+  { name:"Lai King", zh:"荔景", lat:22.3484, lng:114.1261, lines:["TWL","TCL"], interchange:true, color:"Red" },
+  { name:"Kwai Fong", zh:"葵芳", lat:22.3569, lng:114.1279, lines:["TWL"], interchange:false, color:"Green" },
+  { name:"Kwai Hing", zh:"葵興", lat:22.3632, lng:114.1312, lines:["TWL"], interchange:false, color:"Yellow" },
+  { name:"Tai Wo Hau", zh:"大窩口", lat:22.3708, lng:114.1251, lines:["TWL"], interchange:false, color:"Green" },
+  { name:"Tsuen Wan", zh:"荃灣", lat:22.3736, lng:114.1178, lines:["TWL"], interchange:false, color:"Red" },
+
+  // Kwun Tong Line (KTL)
+  { name:"Whampoa", zh:"黃埔", lat:22.3051, lng:114.1897, lines:["KTL"], interchange:false, color:"Blue" },
+  { name:"Ho Man Tin", zh:"何文田", lat:22.3092, lng:114.1827, lines:["KTL","TML"], interchange:true, color:"Green" },
+  { name:"Shek Kip Mei", zh:"石硤尾", lat:22.3320, lng:114.1686, lines:["KTL"], interchange:false, color:"Green" },
+  { name:"Kowloon Tong", zh:"九龍塘", lat:22.3369, lng:114.1761, lines:["KTL","EAL"], interchange:true, color:"Blue" },
+  { name:"Lok Fu", zh:"樂富", lat:22.3381, lng:114.1870, lines:["KTL"], interchange:false, color:"Green" },
+  { name:"Wong Tai Sin", zh:"黃大仙", lat:22.3418, lng:114.1938, lines:["KTL"], interchange:false, color:"Yellow" },
+  { name:"Diamond Hill", zh:"鑽石山", lat:22.3401, lng:114.2016, lines:["KTL","TML"], interchange:true, color:"Black" },
+  { name:"Choi Hung", zh:"彩虹", lat:22.3349, lng:114.2089, lines:["KTL"], interchange:false, color:"Rainbow" },
+  { name:"Kowloon Bay", zh:"九龍灣", lat:22.3235, lng:114.2141, lines:["KTL"], interchange:false, color:"Red" },
+  { name:"Ngau Tau Kok", zh:"牛頭角", lat:22.3155, lng:114.2191, lines:["KTL"], interchange:false, color:"Green" },
+  { name:"Kwun Tong", zh:"觀塘", lat:22.3122, lng:114.2264, lines:["KTL"], interchange:false, color:"White" },
+  { name:"Lam Tin", zh:"藍田", lat:22.3067, lng:114.2330, lines:["KTL"], interchange:false, color:"Blue" },
+  { name:"Yau Tong", zh:"油塘", lat:22.2977, lng:114.2372, lines:["KTL","TKL"], interchange:true, color:"Yellow" },
+  { name:"Tiu Keng Leng", zh:"調景嶺", lat:22.3043, lng:114.2525, lines:["KTL","TKL"], interchange:true, color:"Green" },
+
+  // Tseung Kwan O Line (TKL)
+  { name:"Tseung Kwan O", zh:"將軍澳", lat:22.3076, lng:114.2600, lines:["TKL"], interchange:false, color:"Red" },
+  { name:"Hang Hau", zh:"坑口", lat:22.3156, lng:114.2644, lines:["TKL"], interchange:false, color:"Blue" },
+  { name:"Po Lam", zh:"寶琳", lat:22.3226, lng:114.2581, lines:["TKL"], interchange:false, color:"Orange" },
+  { name:"LOHAS Park", zh:"康城", lat:22.2958, lng:114.2689, lines:["TKL"], interchange:false, color:"Purple" },
+
+  // Tung Chung Line (TCL) & Airport Express (AEL) & Disneyland Resort Line (DRL)
+  { name:"Hong Kong", zh:"香港", lat:22.2849, lng:114.1581, lines:["TCL","AEL"], interchange:true, color:"White" },
+  { name:"Kowloon", zh:"九龍", lat:22.3049, lng:114.1615, lines:["TCL","AEL"], interchange:true, color:"White" },
+  { name:"Olympic", zh:"奧運", lat:22.3178, lng:114.1602, lines:["TCL"], interchange:false, color:"Blue" },
+  { name:"Nam Cheong", zh:"南昌", lat:22.3267, lng:114.1534, lines:["TCL","TML"], interchange:true, color:"Yellow" },
+  { name:"Tsing Yi", zh:"青衣", lat:22.3584, lng:114.1070, lines:["TCL","AEL"], interchange:true, color:"Teal" },
+  { name:"Sunny Bay", zh:"欣澳", lat:22.3317, lng:114.0289, lines:["TCL","DRL"], interchange:true, color:"Grey" },
+  { name:"Disneyland Resort", zh:"迪士尼", lat:22.3155, lng:114.0450, lines:["DRL"], interchange:false, color:"Green" },
+  { name:"Tung Chung", zh:"東涌", lat:22.2891, lng:113.9415, lines:["TCL"], interchange:false, color:"Purple" },
+  { name:"Airport", zh:"機場", lat:22.3160, lng:113.9367, lines:["AEL"], interchange:false, color:"Grey" },
+  { name:"AsiaWorld-Expo", zh:"博覽館", lat:22.3216, lng:113.9412, lines:["AEL"], interchange:false, color:"Grey" },
+
+  // East Rail Line (EAL)
+  { name:"Exhibition Centre", zh:"會展", lat:22.2818, lng:114.1753, lines:["EAL"], interchange:false, color:"Green" },
+  { name:"Hung Hom", zh:"紅磡", lat:22.3029, lng:114.1816, lines:["EAL","TML"], interchange:true, color:"Red" },
+  { name:"Mong Kok East", zh:"旺角東", lat:22.3223, lng:114.1726, lines:["EAL"], interchange:false, color:"Green" },
+  { name:"Tai Wai", zh:"大圍", lat:22.3731, lng:114.1786, lines:["EAL","TML"], interchange:true, color:"Blue" },
+  { name:"Sha Tin", zh:"沙田", lat:22.3826, lng:114.1879, lines:["EAL"], interchange:false, color:"Purple" },
+  { name:"Fo Tan", zh:"火炭", lat:22.3953, lng:114.1983, lines:["EAL"], interchange:false, color:"Orange" },
+  { name:"Racecourse", zh:"馬場", lat:22.4004, lng:114.2030, lines:["EAL"], interchange:false, color:"Green" },
+  { name:"University", zh:"大學", lat:22.4133, lng:114.2102, lines:["EAL"], interchange:false, color:"Blue" },
+  { name:"Tai Po Market", zh:"大埔墟", lat:22.4446, lng:114.1704, lines:["EAL"], interchange:false, color:"Purple" },
+  { name:"Tai Wo", zh:"太和", lat:22.4511, lng:114.1612, lines:["EAL"], interchange:false, color:"Yellow" },
+  { name:"Fanling", zh:"粉嶺", lat:22.4922, lng:114.1387, lines:["EAL"], interchange:false, color:"Green" },
+  { name:"Sheung Shui", zh:"上水", lat:22.5011, lng:114.1280, lines:["EAL"], interchange:false, color:"Orange" },
+  { name:"Lo Wu", zh:"羅湖", lat:22.5283, lng:114.1133, lines:["EAL"], interchange:false, color:"Red" },
+  { name:"Lok Ma Chau", zh:"落馬洲", lat:22.5145, lng:114.0658, lines:["EAL"], interchange:false, color:"Green" },
+
+  // Tuen Ma Line (TML)
+  { name:"Tuen Mun", zh:"屯門", lat:22.3953, lng:113.9731, lines:["TML"], interchange:false, color:"Blue" },
+  { name:"Siu Hong", zh:"兆康", lat:22.4119, lng:113.9788, lines:["TML"], interchange:false, color:"Teal" },
+  { name:"Tin Shui Wai", zh:"天水圍", lat:22.4481, lng:114.0049, lines:["TML"], interchange:false, color:"Orange" },
+  { name:"Long Ping", zh:"朗屏", lat:22.4478, lng:114.0254, lines:["TML"], interchange:false, color:"Pink" },
+  { name:"Yuen Long", zh:"元朗", lat:22.4461, lng:114.0352, lines:["TML"], interchange:false, color:"Teal" },
+  { name:"Kam Sheung Road", zh:"錦上路", lat:22.4347, lng:114.0634, lines:["TML"], interchange:false, color:"Red" },
+  { name:"Tsuen Wan West", zh:"荃灣西", lat:22.3687, lng:114.1097, lines:["TML"], interchange:false, color:"Red" },
+  { name:"Austin", zh:"柯士甸", lat:22.3048, lng:114.1665, lines:["TML"], interchange:false, color:"Brown" },
+  { name:"East Tsim Sha Tsui", zh:"尖東", lat:22.2956, lng:114.1753, lines:["TML"], interchange:false, color:"Yellow" },
+  { name:"To Kwa Wan", zh:"土瓜灣", lat:22.3172, lng:114.1876, lines:["TML"], interchange:false, color:"Blue" },
+  { name:"Sung Wong Toi", zh:"宋皇臺", lat:22.3259, lng:114.1890, lines:["TML"], interchange:false, color:"Yellow" },
+  { name:"Kai Tak", zh:"啟德", lat:22.3304, lng:114.1994, lines:["TML"], interchange:false, color:"Orange" },
+  { name:"Hin Keng", zh:"顯徑", lat:22.3645, lng:114.1711, lines:["TML"], interchange:false, color:"Green" },
+  { name:"Che Kung Temple", zh:"車公廟", lat:22.3748, lng:114.1862, lines:["TML"], interchange:false, color:"Yellow" },
+  { name:"Sha Tin Wai", zh:"沙田圍", lat:22.3771, lng:114.1950, lines:["TML"], interchange:false, color:"Pink" },
+  { name:"City One", zh:"第一城", lat:22.3827, lng:114.2036, lines:["TML"], interchange:false, color:"Orange" },
+  { name:"Shek Mun", zh:"石門", lat:22.3879, lng:114.2084, lines:["TML"], interchange:false, color:"Yellow" },
+  { name:"Tai Shui Hang", zh:"大水坑", lat:22.4088, lng:114.2231, lines:["TML"], interchange:false, color:"Blue" },
+  { name:"Heng On", zh:"恆安", lat:22.4178, lng:114.2259, lines:["TML"], interchange:false, color:"Blue" },
+  { name:"Ma On Shan", zh:"馬鞍山", lat:22.4247, lng:114.2316, lines:["TML"], interchange:false, color:"Purple" },
+  { name:"Wu Kai Sha", zh:"烏溪沙", lat:22.4290, lng:114.2438, lines:["TML"], interchange:false, color:"Brown" }
+];
+
+// Default POI Database (editable via Rule 27 POI Manager)
+const DEFAULT_POIS = {
+  airport: [
+    { name: "Hong Kong International Airport (HKIA)", lat: 22.3080, lng: 113.9185 }
+  ],
+  amusement_park: [
+    { name: "Hong Kong Disneyland", lat: 22.3130, lng: 114.0413 },
+    { name: "Ocean Park", lat: 22.2467, lng: 114.1757 }
+  ],
+  zoo: [],
+  aquarium: [
+    { name: "Ocean Park Grand Aquarium", lat: 22.2469, lng: 114.1755 }
+  ],
+  golf_course: [
+    { name: "HK Golf Club (Fanling)", lat: 22.4955, lng: 114.1157 },
+    { name: "HK Golf Club (Deep Water Bay)", lat: 22.2474, lng: 114.1856 },
+    { name: "Kau Sai Chau Public Golf Course", lat: 22.3712, lng: 114.3119 },
+    { name: "Clearwater Bay Golf & Country Club", lat: 22.2750, lng: 114.3005 },
+    { name: "Shek O Country Club", lat: 22.2269, lng: 114.2494 },
+    { name: "Discovery Bay Golf Club", lat: 22.3036, lng: 114.0061 }
+  ],
+  apple_store: [
+    { name: "Apple ifc mall", lat: 22.2855, lng: 114.1582 },
+    { name: "Apple Causeway Bay (Hysan)", lat: 22.2798, lng: 114.1837 },
+    { name: "Apple Canton Road", lat: 22.2974, lng: 114.1688 },
+    { name: "Apple Festival Walk", lat: 22.3372, lng: 114.1746 },
+    { name: "Apple New Town Plaza", lat: 22.3818, lng: 114.1886 },
+    { name: "Apple apm Hong Kong", lat: 22.3123, lng: 114.2252 }
+  ],
+  pop_mart: [
+    { name: "Pop Mart Harbour City (LCX)", lat: 22.2952, lng: 114.1678 },
+    { name: "Pop Mart K11 Art Mall", lat: 22.2976, lng: 114.1737 },
+    { name: "Pop Mart Langham Place", lat: 22.3182, lng: 114.1686 },
+    { name: "Pop Mart Causeway Bay (Hysan)", lat: 22.2798, lng: 114.1838 },
+    { name: "Pop Mart New Town Plaza", lat: 22.3815, lng: 114.1882 },
+    { name: "Pop Mart apm", lat: 22.3122, lng: 114.2251 },
+    { name: "Pop Mart Tuen Mun Town Plaza", lat: 22.3932, lng: 113.9765 },
+    { name: "Pop Mart YOHO Mall", lat: 22.4455, lng: 114.0363 },
+    { name: "Pop Mart Telford Plaza", lat: 22.3230, lng: 114.2135 }
+  ],
+  toysrus: [
+    { name: "Toys'R'Us Ocean Terminal", lat: 22.2953, lng: 114.1675 },
+    { name: "Toys'R'Us Windsor House", lat: 22.2806, lng: 114.1862 },
+    { name: "Toys'R'Us Cityplaza", lat: 22.2862, lng: 114.2175 },
+    { name: "Toys'R'Us Festival Walk", lat: 22.3372, lng: 114.1745 },
+    { name: "Toys'R'Us MegaBox", lat: 22.3198, lng: 114.2087 },
+    { name: "Toys'R'Us New Town Plaza", lat: 22.3812, lng: 114.1879 },
+    { name: "Toys'R'Us Tuen Mun Town Plaza", lat: 22.3931, lng: 113.9766 },
+    { name: "Toys'R'Us Tsuen Wan Plaza", lat: 22.3707, lng: 114.1112 },
+    { name: "Toys'R'Us Maritime Square", lat: 22.3587, lng: 114.1077 },
+    { name: "Toys'R'Us Metro City Plaza", lat: 22.3230, lng: 114.2584 }
+  ],
+  university: [
+    { name: "HKU (Main Campus)", lat: 22.2830, lng: 114.1371 },
+    { name: "CUHK (Main Campus)", lat: 22.4196, lng: 114.2068 },
+    { name: "HKUST (Clear Water Bay)", lat: 22.3364, lng: 114.2655 },
+    { name: "PolyU (Hung Hom)", lat: 22.3046, lng: 114.1796 },
+    { name: "CityU (Kowloon Tong)", lat: 22.3370, lng: 114.1725 },
+    { name: "HKBU (Kowloon Tong)", lat: 22.3412, lng: 114.1798 },
+    { name: "Lingnan University (Tuen Mun)", lat: 22.4105, lng: 113.9827 },
+    { name: "EdUHK (Tai Po)", lat: 22.4673, lng: 114.1942 }
+  ],
+  mtr_depot: [
+    { name: "Kowloon Bay Depot", lat: 22.3239, lng: 114.2121 },
+    { name: "Tsuen Wan Depot", lat: 22.3753, lng: 114.1128 },
+    { name: "Chai Wan Depot", lat: 22.2759, lng: 114.2414 },
+    { name: "Siu Ho Wan Depot", lat: 22.3095, lng: 113.9866 },
+    { name: "Tseung Kwan O Depot", lat: 22.2974, lng: 114.2708 },
+    { name: "Ho Tung Lau Depot", lat: 22.3976, lng: 114.1995 },
+    { name: "Pat Heung Depot", lat: 22.4293, lng: 114.0725 },
+    { name: "Tai Wai Depot", lat: 22.3694, lng: 114.1753 },
+    { name: "Wong Chuk Hang Depot", lat: 22.2484, lng: 114.1665 }
+  ],
+  bowling: [
+    { name: "South China Athletic Assoc (SCAA)", lat: 22.2757, lng: 114.1887 },
+    { name: "Thunder Bowl (Whampoa)", lat: 22.3044, lng: 114.1904 },
+    { name: "Dragon Bowling (Mei Foo)", lat: 22.3371, lng: 114.1394 },
+    { name: "Belair Bowling (Sha Tin)", lat: 22.3854, lng: 114.1972 },
+    { name: "Tuen Mun Bowling (Tuen Mun)", lat: 22.3924, lng: 113.9746 },
+    { name: "Tsuen Wan Bowling (D-Park)", lat: 22.3752, lng: 114.1118 },
+    { name: "Top Bowl (Kai Tak Sports Park)", lat: 22.3212, lng: 114.1977 }
+  ],
+  museum: [
+    { name: "Hong Kong Museum of Art", lat: 22.2935, lng: 114.1721 },
+    { name: "Hong Kong Space Museum", lat: 22.2943, lng: 114.1718 },
+    { name: "Hong Kong Science Museum", lat: 22.3010, lng: 114.1777 },
+    { name: "Hong Kong Museum of History", lat: 22.3019, lng: 114.1774 },
+    { name: "M+ Museum", lat: 22.3010, lng: 114.1592 },
+    { name: "Hong Kong Palace Museum", lat: 22.3018, lng: 114.1552 },
+    { name: "Hong Kong Heritage Museum", lat: 22.3772, lng: 114.1856 },
+    { name: "Hong Kong Railway Museum", lat: 22.4478, lng: 114.1645 },
+    { name: "HK Museum of Coastal Defence", lat: 22.2820, lng: 114.2356 },
+    { name: "HK Maritime Museum", lat: 22.2865, lng: 114.1616 },
+    { name: "Flagstaff House Museum of Tea Ware", lat: 22.2784, lng: 114.1626 },
+    { name: "Dr Sun Yat-sen Museum", lat: 22.2817, lng: 114.1506 },
+    { name: "Sam Tung Uk Museum", lat: 22.3720, lng: 114.1202 },
+    { name: "Lei Cheng Uk Han Tomb Museum", lat: 22.3381, lng: 114.1602 }
+  ],
+  hospital: [
+    { name: "Queen Mary Hospital", lat: 22.2704, lng: 114.1312 },
+    { name: "Pamela Youde Nethersole Eastern", lat: 22.2693, lng: 114.2361 },
+    { name: "Ruttonjee Hospital", lat: 22.2760, lng: 114.1753 },
+    { name: "Queen Elizabeth Hospital", lat: 22.3089, lng: 114.1752 },
+    { name: "Kwong Wah Hospital", lat: 22.3150, lng: 114.1722 },
+    { name: "United Christian Hospital", lat: 22.3227, lng: 114.2279 },
+    { name: "Caritas Medical Centre", lat: 22.3407, lng: 114.1524 },
+    { name: "Princess Margaret Hospital", lat: 22.3402, lng: 114.1347 },
+    { name: "Yan Chai Hospital", lat: 22.3698, lng: 114.1194 },
+    { name: "Prince of Wales Hospital", lat: 22.3799, lng: 114.2013 },
+    { name: "Alice Ho Miu Ling Nethersole", lat: 22.4586, lng: 114.1746 },
+    { name: "North District Hospital", lat: 22.4968, lng: 114.1246 },
+    { name: "Tuen Mun Hospital", lat: 22.4071, lng: 113.9762 },
+    { name: "Pok Oi Hospital", lat: 22.4452, lng: 114.0416 },
+    { name: "Tin Shui Wai Hospital", lat: 22.4586, lng: 113.9958 },
+    { name: "Tseung Kwan O Hospital", lat: 22.3179, lng: 114.2702 },
+    { name: "North Lantau Hospital", lat: 22.2820, lng: 113.9391 }
+  ],
+  library: [
+    { name: "Hong Kong Central Library", lat: 22.2799, lng: 114.1895 },
+    { name: "City Hall Public Library", lat: 22.2823, lng: 114.1618 },
+    { name: "Quarry Bay Public Library", lat: 22.2886, lng: 114.2098 },
+    { name: "Aberdeen Public Library", lat: 22.2481, lng: 114.1544 },
+    { name: "Kowloon Public Library", lat: 22.3221, lng: 114.1759 },
+    { name: "Sham Shui Po Public Library", lat: 22.3338, lng: 114.1558 },
+    { name: "Ngau Chi Wan Public Library", lat: 22.3347, lng: 114.2093 },
+    { name: "Lam Tin Public Library", lat: 22.3095, lng: 114.2367 },
+    { name: "Tsuen Wan Public Library", lat: 22.3728, lng: 114.1152 },
+    { name: "South Kwai Chung Library", lat: 22.3574, lng: 114.1288 },
+    { name: "Sha Tin Public Library", lat: 22.3812, lng: 114.1903 },
+    { name: "Tai Po Public Library", lat: 22.4494, lng: 114.1653 },
+    { name: "Fanling Public Library", lat: 22.4952, lng: 114.1422 },
+    { name: "Tuen Mun Public Library", lat: 22.3917, lng: 113.9761 },
+    { name: "Yuen Long Public Library", lat: 22.4437, lng: 114.0226 },
+    { name: "Ping Shan Tin Shui Wai Library", lat: 22.4472, lng: 114.0046 },
+    { name: "Tiu Keng Leng Public Library", lat: 22.3046, lng: 114.2530 }
+  ],
+  movie_theater: [
+    { name: "PALACE ifc", lat: 22.2855, lng: 114.1580 },
+    { name: "MOViE MOViE Pacific Place", lat: 22.2775, lng: 114.1653 },
+    { name: "Emperor Cinemas Times Square", lat: 22.2782, lng: 114.1823 },
+    { name: "MOViE MOViE Cityplaza", lat: 22.2862, lng: 114.2176 },
+    { name: "K11 Art House", lat: 22.2943, lng: 114.1743 },
+    { name: "PREMIERE ELEMENTS", lat: 22.3048, lng: 114.1612 },
+    { name: "Broadway Cinematheque", lat: 22.3106, lng: 114.1684 },
+    { name: "GALA CINEMA Langham Place", lat: 22.3181, lng: 114.1686 },
+    { name: "B+ cinema MOKO", lat: 22.3227, lng: 114.1725 },
+    { name: "MCL Festival Grand", lat: 22.3373, lng: 114.1745 },
+    { name: "MCL Telford", lat: 22.3230, lng: 114.2133 },
+    { name: "B+ cinema apm", lat: 22.3123, lng: 114.2252 },
+    { name: "Movie Town (New Town Plaza)", lat: 22.3819, lng: 114.1890 },
+    { name: "StagE (Tuen Mun Town Plaza)", lat: 22.3931, lng: 113.9765 },
+    { name: "MY CINEMA YOHO MALL", lat: 22.4455, lng: 114.0364 },
+    { name: "MCL Metro City", lat: 22.3230, lng: 114.2584 },
+    { name: "Emperor Cinemas Tsuen Wan", lat: 22.3712, lng: 114.1135 }
+  ],
+  sports_centre: [
+    { name: "Sun Yat Sen Memorial Park SC", lat: 22.2896, lng: 114.1449 },
+    { name: "Harbour Road Sports Centre", lat: 22.2804, lng: 114.1753 },
+    { name: "Java Road Sports Centre", lat: 22.2923, lng: 114.2008 },
+    { name: "Ap Lei Chau Sports Centre", lat: 22.2442, lng: 114.1553 },
+    { name: "Kowloon Park Sports Centre", lat: 22.3016, lng: 114.1704 },
+    { name: "Pei Ho Street Sports Centre", lat: 22.3292, lng: 114.1610 },
+    { name: "Kowloon Bay Sports Centre", lat: 22.3270, lng: 114.2102 },
+    { name: "Choi Hung Road Sports Centre", lat: 22.3375, lng: 114.1965 },
+    { name: "Tsuen Wan Sports Centre", lat: 22.3688, lng: 114.1128 },
+    { name: "Tsing Yi Sports Centre", lat: 22.3539, lng: 114.1072 },
+    { name: "Yuen Wo Road Sports Centre", lat: 22.3831, lng: 114.1920 },
+    { name: "Tai Po Sports Centre", lat: 22.4535, lng: 114.1714 },
+    { name: "Tuen Mun Siu Lun Sports Centre", lat: 22.3845, lng: 113.9776 },
+    { name: "Yuen Long Sports Centre", lat: 22.4437, lng: 114.0230 },
+    { name: "Tiu Keng Leng Sports Centre", lat: 22.3046, lng: 114.2534 }
+  ],
+  ferry_pier: [
+    { name: "Central Pier 7 (Star Ferry)", lat: 22.2869, lng: 114.1611 },
+    { name: "Wan Chai Ferry Pier", lat: 22.2837, lng: 114.1758 },
+    { name: "Tsim Sha Tsui Star Ferry Pier", lat: 22.2937, lng: 114.1686 },
+    { name: "Central Pier 4-6 (Outlying Islands)", lat: 22.2870, lng: 114.1586 },
+    { name: "HK-Macau Ferry Terminal", lat: 22.2891, lng: 114.1518 },
+    { name: "China Ferry Terminal", lat: 22.2995, lng: 114.1674 },
+    { name: "North Point Ferry Pier", lat: 22.2935, lng: 114.1997 },
+    { name: "Hung Hom Ferry Pier", lat: 22.3007, lng: 114.1886 },
+    { name: "Kowloon City Ferry Pier", lat: 22.3176, lng: 114.1944 },
+    { name: "Kwun Tong Ferry Pier", lat: 22.3072, lng: 114.2216 },
+    { name: "Sai Wan Ho Ferry Pier", lat: 22.2842, lng: 114.2233 },
+    { name: "Aberdeen Promenade Pier", lat: 22.2468, lng: 114.1542 },
+    { name: "Tuen Mun Ferry Pier", lat: 22.3718, lng: 113.9663 },
+    { name: "Sai Kung Public Pier", lat: 22.3812, lng: 114.2742 },
+    { name: "Ma Liu Shui Ferry Pier", lat: 22.4116, lng: 114.2141 }
+  ],
+  mall: [
+    { name: "ifc mall", lat: 22.2855, lng: 114.1582 },
+    { name: "Pacific Place", lat: 22.2775, lng: 114.1653 },
+    { name: "Times Square", lat: 22.2782, lng: 114.1823 },
+    { name: "Hysan Place", lat: 22.2798, lng: 114.1837 },
+    { name: "Cityplaza", lat: 22.2862, lng: 114.2175 },
+    { name: "Harbour City", lat: 22.2952, lng: 114.1688 },
+    { name: "K11 MUSEA", lat: 22.2943, lng: 114.1743 },
+    { name: "ELEMENTS", lat: 22.3048, lng: 114.1612 },
+    { name: "Langham Place", lat: 22.3182, lng: 114.1686 },
+    { name: "MOKO", lat: 22.3227, lng: 114.1725 },
+    { name: "Festival Walk", lat: 22.3372, lng: 114.1746 },
+    { name: "Telford Plaza", lat: 22.3230, lng: 114.2135 },
+    { name: "apm", lat: 22.3123, lng: 114.2252 },
+    { name: "New Town Plaza", lat: 22.3818, lng: 114.1886 },
+    { name: "Tsuen Wan Plaza", lat: 22.3707, lng: 114.1112 },
+    { name: "Maritime Square", lat: 22.3587, lng: 114.1077 },
+    { name: "Tuen Mun Town Plaza", lat: 22.3931, lng: 113.9765 },
+    { name: "YOHO Mall", lat: 22.4455, lng: 114.0363 },
+    { name: "Metro City Plaza", lat: 22.3230, lng: 114.2584 },
+    { name: "PopCorn", lat: 22.3078, lng: 114.2602 }
+  ],
+  school: [
+    { name: "Carmel Secondary School", lat: 22.3133, lng: 114.1806 },
+    { name: "Queen's College", lat: 22.2812, lng: 114.1912 },
+    { name: "King's College", lat: 22.2840, lng: 114.1408 },
+    { name: "La Salle College", lat: 22.3277, lng: 114.1815 },
+    { name: "Diocesan Boys' School", lat: 22.3226, lng: 114.1747 },
+    { name: "Diocesan Girls' School", lat: 22.3073, lng: 114.1731 },
+    { name: "St. Paul's Co-educational College", lat: 22.2768, lng: 114.1566 },
+    { name: "Sha Tin College", lat: 22.3992, lng: 114.1950 }
+  ],
+  country_park: [
+    { name: "Pok Fu Lam Country Park", lat: 22.2669, lng: 114.1422 },
+    { name: "Aberdeen Country Park", lat: 22.2575, lng: 114.1619 },
+    { name: "Tai Tam Country Park", lat: 22.2546, lng: 114.2055 },
+    { name: "Shek O Country Park", lat: 22.2389, lng: 114.2414 },
+    { name: "Lion Rock Country Park", lat: 22.3530, lng: 114.1869 },
+    { name: "Kam Shan Country Park", lat: 22.3590, lng: 114.1496 },
+    { name: "Shing Mun Country Park", lat: 22.3855, lng: 114.1462 },
+    { name: "Tai Mo Shan Country Park", lat: 22.4119, lng: 114.1235 },
+    { name: "Tai Lam Country Park", lat: 22.3956, lng: 114.0419 },
+    { name: "Ma On Shan Country Park", lat: 22.3934, lng: 114.2483 },
+    { name: "Sai Kung East Country Park", lat: 22.4041, lng: 114.3547 },
+    { name: "Sai Kung West Country Park", lat: 22.4265, lng: 114.3168 },
+    { name: "Plover Cove Country Park", lat: 22.4879, lng: 114.2537 },
+    { name: "Pat Sin Leng Country Park", lat: 22.4895, lng: 114.1999 },
+    { name: "Lantau North Country Park", lat: 22.2673, lng: 113.9498 },
+    { name: "Lantau South Country Park", lat: 22.2367, lng: 113.9372 }
+  ],
+  mountain: [
+    { name: "Victoria Peak", lat: 22.2759, lng: 114.1455 },
+    { name: "Lion Rock", lat: 22.3531, lng: 114.1870 },
+    { name: "Tai Mo Shan", lat: 22.4119, lng: 114.1235 },
+    { name: "Ma On Shan", lat: 22.4094, lng: 114.2528 },
+    { name: "Kowloon Peak (Fei Ngo Shan)", lat: 22.3442, lng: 114.2225 },
+    { name: "Lantau Peak", lat: 22.2517, lng: 113.9197 },
+    { name: "Sunset Peak", lat: 22.2572, lng: 113.9547 },
+    { name: "High West", lat: 22.2747, lng: 114.1363 },
+    { name: "Mount Parker", lat: 22.2662, lng: 114.2202 },
+    { name: "Sharp Peak", lat: 22.4330, lng: 114.3775 },
+    { name: "Castle Peak", lat: 22.3900, lng: 113.9539 }
+  ],
+  park: [
+    { name: "Victoria Park", lat: 22.2825, lng: 114.1887 },
+    { name: "Hong Kong Park", lat: 22.2772, lng: 114.1614 },
+    { name: "Kowloon Park", lat: 22.3005, lng: 114.1704 },
+    { name: "Kowloon Walled City Park", lat: 22.3321, lng: 114.1903 },
+    { name: "Sha Tin Park", lat: 22.3797, lng: 114.1897 },
+    { name: "Tai Po Waterfront Park", lat: 22.4503, lng: 114.1806 },
+    { name: "Tuen Mun Park", lat: 22.3924, lng: 113.9736 },
+    { name: "Yuen Long Park", lat: 22.4414, lng: 114.0188 },
+    { name: "Tin Shui Wai Park", lat: 22.4567, lng: 114.0022 },
+    { name: "Tsuen Wan Park", lat: 22.3693, lng: 114.1135 },
+    { name: "Lai Chi Kok Park", lat: 22.3389, lng: 114.1381 },
+    { name: "West Kowloon Art Park", lat: 22.3003, lng: 114.1568 },
+    { name: "Hong Kong Wetland Park", lat: 22.4701, lng: 114.0056 }
+  ],
+  temple: [
+    { name: "Wong Tai Sin Temple", lat: 22.3426, lng: 114.1936 },
+    { name: "Man Mo Temple (Sheung Wan)", lat: 22.2840, lng: 114.1502 },
+    { name: "Che Kung Temple", lat: 22.3734, lng: 114.1825 },
+    { name: "Tin Hau Temple (Yau Ma Tei)", lat: 22.3100, lng: 114.1706 },
+    { name: "Tin Hau Temple (Causeway Bay)", lat: 22.2820, lng: 114.1927 },
+    { name: "Chi Lin Nunnery", lat: 22.3408, lng: 114.2055 },
+    { name: "Po Lin Monastery", lat: 22.2557, lng: 113.9080 },
+    { name: "Ten Thousand Buddhas Monastery", lat: 22.3877, lng: 114.1852 },
+    { name: "Ching Chung Koon", lat: 22.4041, lng: 113.9746 }
+  ],
+  football_pitch: [
+    { name: "Happy Valley Recreation Ground", lat: 22.2735, lng: 114.1818 },
+    { name: "Victoria Park Soccer Pitch", lat: 22.2820, lng: 114.1885 },
+    { name: "MacPherson Playground", lat: 22.3188, lng: 114.1726 },
+    { name: "Kowloon Tsai Park Pitch", lat: 22.3316, lng: 114.1846 },
+    { name: "Kowloon Bay Park Pitch", lat: 22.3266, lng: 114.2063 },
+    { name: "Sha Tin Sports Ground", lat: 22.3847, lng: 114.1942 },
+    { name: "Tsuen Wan Riviera Park Pitch", lat: 22.3627, lng: 114.1137 },
+    { name: "Tuen Mun Tang Shiu Kin SG", lat: 22.3982, lng: 113.9735 },
+    { name: "Po Kong Village Road Park", lat: 22.3444, lng: 114.2053 }
+  ],
+  consulate: [
+    { name: "US Consulate General", lat: 22.2775, lng: 114.1584 },
+    { name: "British Consulate-General", lat: 22.2768, lng: 114.1631 },
+    { name: "Consulate-General of Japan", lat: 22.2839, lng: 114.1583 },
+    { name: "Australian Consulate-General", lat: 22.2804, lng: 114.1759 },
+    { name: "Consulate General of Canada", lat: 22.2856, lng: 114.1561 },
+    { name: "Consulate General of France", lat: 22.2788, lng: 114.1649 },
+    { name: "Consulate General of Germany", lat: 22.2785, lng: 114.1654 },
+    { name: "Consulate General of South Korea", lat: 22.2792, lng: 114.1656 }
+  ],
+  study_room: [
+    { name: "HK Central Library Study Room", lat: 22.2799, lng: 114.1895 },
+    { name: "City Hall Library Study Room", lat: 22.2823, lng: 114.1618 },
+    { name: "Kowloon Public Library Study Room", lat: 22.3221, lng: 114.1759 },
+    { name: "Sham Shui Po Library Study Room", lat: 22.3338, lng: 114.1558 },
+    { name: "Sha Tin Library Study Room", lat: 22.3812, lng: 114.1903 },
+    { name: "Tsuen Wan Library Study Room", lat: 22.3728, lng: 114.1152 },
+    { name: "Tuen Mun Library Study Room", lat: 22.3917, lng: 113.9761 },
+    { name: "Ping Shan TSW Study Room", lat: 22.4472, lng: 114.0046 }
+  ],
+  convenience_store: [
+    { name: "7-Eleven Central", lat: 22.2820, lng: 114.1575 },
+    { name: "7-Eleven Causeway Bay", lat: 22.2802, lng: 114.1840 },
+    { name: "7-Eleven Tsim Sha Tsui", lat: 22.2977, lng: 114.1725 },
+    { name: "7-Eleven Mong Kok", lat: 22.3191, lng: 114.1695 },
+    { name: "7-Eleven Kwun Tong", lat: 22.3125, lng: 114.2255 },
+    { name: "7-Eleven Sha Tin", lat: 22.3820, lng: 114.1885 },
+    { name: "7-Eleven Tsuen Wan", lat: 22.3725, lng: 114.1170 },
+    { name: "7-Eleven Tuen Mun", lat: 22.3935, lng: 113.9755 },
+    { name: "7-Eleven Yuen Long", lat: 22.4445, lng: 114.0280 },
+    { name: "Circle K Wan Chai", lat: 22.2775, lng: 114.1730 },
+    { name: "Circle K Tai Po", lat: 22.4455, lng: 114.1695 }
+  ],
+  public_housing: [
+    { name: "Wah Fu Estate", lat: 22.2512, lng: 114.1369 },
+    { name: "Oi Man Estate", lat: 22.3125, lng: 114.1782 },
+    { name: "Choi Hung Estate", lat: 22.3352, lng: 114.2055 },
+    { name: "Shek Kip Mei Estate", lat: 22.3335, lng: 114.1665 },
+    { name: "Sau Mau Ping Estate", lat: 22.3195, lng: 114.2325 },
+    { name: "Lek Yuen Estate", lat: 22.3852, lng: 114.1912 },
+    { name: "Fuk Loi Estate", lat: 22.3722, lng: 114.1135 },
+    { name: "Butterfly Estate", lat: 22.3765, lng: 113.9635 },
+    { name: "Tin Yiu Estate", lat: 22.4512, lng: 114.0035 },
+    { name: "Kwong Fuk Estate", lat: 22.4485, lng: 114.1745 },
+    { name: "Kin Ming Estate", lat: 22.3052, lng: 114.2515 }
+  ],
+  tram_station: [
+    { name: "Kennedy Town Terminus", lat: 22.2827, lng: 114.1292 },
+    { name: "Whitty Street", lat: 22.2869, lng: 114.1363 },
+    { name: "Western Market", lat: 22.2870, lng: 114.1507 },
+    { name: "Des Voeux Rd Central", lat: 22.2821, lng: 114.1580 },
+    { name: "Admiralty Tram", lat: 22.2784, lng: 114.1645 },
+    { name: "Wan Chai Hennessy Rd", lat: 22.2777, lng: 114.1731 },
+    { name: "Happy Valley Terminus", lat: 22.2696, lng: 114.1852 },
+    { name: "Causeway Bay Terminus", lat: 22.2804, lng: 114.1879 },
+    { name: "North Point Terminus", lat: 22.2914, lng: 114.1997 },
+    { name: "Quarry Bay Tram", lat: 22.2873, lng: 114.2102 },
+    { name: "Tai Koo Tram", lat: 22.2845, lng: 114.2165 },
+    { name: "Shau Kei Wan Terminus", lat: 22.2784, lng: 114.2297 }
+  ],
+  light_rail_station: [
+    { name: "Tuen Mun Ferry Pier LR", lat: 22.3728, lng: 113.9660 },
+    { name: "Sam Shing LR", lat: 22.3820, lng: 113.9772 },
+    { name: "Town Centre LR", lat: 22.3921, lng: 113.9746 },
+    { name: "Siu Hong LR", lat: 22.4117, lng: 113.9788 },
+    { name: "Tin Shui Wai LR", lat: 22.4480, lng: 114.0049 },
+    { name: "Tin Yat LR", lat: 22.4671, lng: 113.9994 },
+    { name: "Yuen Long LR", lat: 22.4460, lng: 114.0352 },
+    { name: "Fung Nin Road LR", lat: 22.4446, lng: 114.0256 }
+  ],
+  hiking_trail: [
+    { name: "MacLehose Trail (Pak Tam Chung)", lat: 22.3910, lng: 114.3210 },
+    { name: "MacLehose Trail (Tate's Cairn)", lat: 22.3578, lng: 114.2175 },
+    { name: "MacLehose Trail (Shing Mun)", lat: 22.3832, lng: 114.1455 },
+    { name: "MacLehose Trail (Tuen Mun)", lat: 22.3925, lng: 113.9795 },
+    { name: "Hong Kong Trail (The Peak)", lat: 22.2712, lng: 114.1498 },
+    { name: "Hong Kong Trail (Dragon's Back)", lat: 22.2389, lng: 114.2428 },
+    { name: "Wilson Trail (Stanley Gap)", lat: 22.2392, lng: 114.2102 },
+    { name: "Wilson Trail (Pat Sin Leng)", lat: 22.4879, lng: 114.2045 },
+    { name: "Lantau Trail (Mui Wo)", lat: 22.2654, lng: 113.9998 },
+    { name: "Lantau Trail (Ngong Ping)", lat: 22.2562, lng: 113.9035 }
+  ],
+  water_body: [
+    { name: "Victoria Harbour", lat: 22.2900, lng: 114.1700 },
+    { name: "Tolo Harbour", lat: 22.4400, lng: 114.2250 },
+    { name: "Shing Mun River", lat: 22.3820, lng: 114.1920 },
+    { name: "High Island Reservoir", lat: 22.3750, lng: 114.3550 },
+    { name: "Plover Cove Reservoir", lat: 22.4730, lng: 114.2450 },
+    { name: "Tai Tam Reservoir", lat: 22.2520, lng: 114.2150 }
+  ],
+  custom_street: []
+};
+
+// Polylines for Measuring questions (Tracks, Borders, Coastline)
+const LINEAR_FEATURES = {
+  sz_border: turf.lineString([
+    [113.990,22.495],[114.035,22.509],[114.072,22.518],[114.113,22.529],
+    [114.148,22.548],[114.188,22.556],[114.224,22.546]
+  ]),
+  tram_track: turf.lineString([
+    [114.1292,22.2827],[114.1363,22.2869],[114.1507,22.2870],[114.1580,22.2821],
+    [114.1645,22.2784],[114.1731,22.2777],[114.1879,22.2804],[114.1997,22.2914],
+    [114.2102,22.2873],[114.2165,22.2845],[114.2297,22.2784]
+  ]),
+  light_rail_track: turf.lineString([
+    [113.9660,22.3728],[113.9746,22.3921],[113.9788,22.4117],[114.0049,22.4480],
+    [113.9994,22.4671],[114.0049,22.4480],[114.0256,22.4446],[114.0352,22.4460]
+  ]),
+  mtr_lines: turf.multiLineString([
+    [[114.1289,22.2812],[114.1583,22.2819],[114.1850,22.2804],[114.2007,22.2910],[114.2289,22.2791],[114.2371,22.2643]],
+    [[114.1583,22.2819],[114.1722,22.2974],[114.1694,22.3193],[114.1376,22.3380],[114.1261,22.3484],[114.1178,22.3736]],
+    [[114.1897,22.3051],[114.1694,22.3193],[114.1761,22.3369],[114.2089,22.3349],[114.2264,22.3122],[114.2525,22.3043]],
+    [[114.2007,22.2910],[114.2372,22.2977],[114.2525,22.3043],[114.2600,22.3076],[114.2581,22.3226]],
+    [[114.1581,22.2849],[114.1615,22.3049],[114.1534,22.3267],[114.1070,22.3584],[114.0289,22.3317],[113.9415,22.2891]],
+    [[114.1646,22.2790],[114.1816,22.3029],[114.1761,22.3369],[114.1879,22.3826],[114.1704,22.4446],[114.1280,22.5011],[114.1133,22.5283]],
+    [[113.9731,22.3953],[114.0049,22.4481],[114.0352,22.4461],[114.1097,22.3687],[114.1534,22.3267],[114.1816,22.3029],[114.2016,22.3401],[114.1786,22.3731],[114.2438,22.4290]],
+    [[114.1646,22.2790],[114.1743,22.2486],[114.1492,22.2426]]
+  ]),
+  coastline: turf.multiLineString([
+    [[114.125,22.286],[114.162,22.285],[114.195,22.292],[114.238,22.282],[114.252,22.250],[114.210,22.215],[114.152,22.245],[114.125,22.286]],
+    [[114.122,22.338],[114.155,22.302],[114.172,22.293],[114.195,22.312],[114.238,22.292]],
+    [[113.960,22.372],[114.040,22.362],[114.105,22.368]],
+    [[114.182,22.452],[114.215,22.415],[114.248,22.432],[114.275,22.380]]
+  ])
+};
+
+const POI_CATEGORY_LABELS = {
+  airport: "Commercial Airport (HKIA)",
+  amusement_park: "Amusement Park (Disneyland / Ocean Park)",
+  zoo: "Zoo (Empty — Add via POI Tab)",
+  aquarium: "Aquarium (Ocean Park)",
+  golf_course: "Golf Course",
+  apple_store: "Apple Store (6 Official)",
+  pop_mart: "Pop Mart Store (Retail)",
+  toysrus: "Toys'R'Us",
+  university: "University (8-Big Main Campus)",
+  mtr_depot: "MTR Depot (Heavy Rail)",
+  bowling: "Bowling Places",
+  museum: "Museum",
+  hospital: "Hospital",
+  library: "Library",
+  movie_theater: "Movie Theater",
+  sports_centre: "Sports Centre",
+  ferry_pier: "Ferry Pier",
+  mall: "Mall (Tentacles)",
+  school: "School (Tentacles)",
+  country_park: "Country Park",
+  mountain: "Mountain",
+  park: "Park",
+  temple: "Temple",
+  football_pitch: "11-a-side Football Pitch",
+  consulate: "Foreign Consulate",
+  study_room: "Self Study Room (Public)",
+  convenience_store: "Convenience Store",
+  public_housing: "Public Housing Estate",
+  tram_station: "Tram Station",
+  light_rail_station: "Light Rail Station",
+  hiking_trail: "Hiking Trail (4 Major)",
+  water_body: "Body of Water",
+  custom_street: "Street / Path (Add Custom Pins)"
+};
+
+/* ============================================================================
+   2. APP STATE & PERSISTENCE
+   ============================================================================ */
+
+const STORAGE_KEY = "hk_jetlag_s8_state_v2";
+let userPois = JSON.parse(JSON.stringify(DEFAULT_POIS));
+let drawnLayers = [];
+let activeQType = "radar";
+let shadeOpacity = 0.45;
+let pickMode = null; // { targetField, callback, bannerText }
+let pendingCustomPoiCoords = null;
+let hidingZoneLayer = null;
+
+// Draft pin storage for forms
+const formPins = {
+  radar: null,
+  thermoA: null,
+  thermoB: null,
+  tentacle: null,
+  match: null,
+  measure: null
+};
+
+/* ============================================================================
+   3. LEAFLET MAP INITIALIZATION (CANVAS RENDERER = ZERO LAG ON PHONE)
+   ============================================================================ */
+
+const canvasRenderer = L.canvas({ padding: 0.5 });
+
+const map = L.map("map", {
+  center: [22.3193, 114.1694],
+  zoom: 12,
+  minZoom: 10,
+  maxZoom: 19,
+  zoomControl: false,
+  preferCanvas: true
+});
+
+// Safe icon helper (never crashes if icon CDN is slow)
+function refreshIcons() {
+  if (window.lucide && typeof window.lucide.createIcons === "function") {
+    window.lucide.createIcons();
+  }
+}
+
+// 100% Free, No-API-Key Basemaps (strict uppercase WGS84 for HK Lands Dept)
+const hkBaseTiles = () => L.tileLayer("https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/basemap/WGS84/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: "&copy; Lands Department, HKSAR"
+});
+
+const basemaps = {
+  street: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 19,
+    attribution: "Tiles &copy; Esri"
+  }),
+  osm: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; OpenStreetMap contributors"
+  }),
+  hk_en: L.layerGroup([
+    hkBaseTiles(),
+    L.tileLayer("https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/label/hk/en/WGS84/{z}/{x}/{y}.png", { maxZoom: 19 })
+  ]),
+  hk_tc: L.layerGroup([
+    hkBaseTiles(),
+    L.tileLayer("https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/label/hk/tc/WGS84/{z}/{x}/{y}.png", { maxZoom: 19 })
+  ])
+};
+
+const BASEMAP_ORDER = ["street", "osm", "hk_en", "hk_tc"];
+let activeBasemapKey = "street";
+let activeBasemap = null;
+let tileFailCount = 0;
+
+function switchBasemap(key) {
+  if (!basemaps[key]) return;
+  if (activeBasemap) map.removeLayer(activeBasemap);
+  activeBasemapKey = key;
+  tileFailCount = 0;
+  activeBasemap = basemaps[key].addTo(map);
+
+  // Auto-fallback if a tile server is blocked in the current browser/network
+  const attachErrorWatch = (layer) => {
+    layer.off("tileerror");
+    layer.on("tileerror", () => {
+      tileFailCount++;
+      if (tileFailCount === 4) {
+        const nextIdx = BASEMAP_ORDER.indexOf(activeBasemapKey) + 1;
+        if (nextIdx < BASEMAP_ORDER.length) {
+          const fallbackKey = BASEMAP_ORDER[nextIdx];
+          showToast(`Tile server unavailable — switching to ${fallbackKey.toUpperCase()}`);
+          switchBasemap(fallbackKey);
+        }
+      }
+    });
+  };
+  if (activeBasemap instanceof L.LayerGroup) {
+    activeBasemap.eachLayer(attachErrorWatch);
+  } else {
+    attachErrorWatch(activeBasemap);
+  }
+
+  document.querySelectorAll(".basemap-btn").forEach(b => {
+    const isSel = b.dataset.basemap === key;
+    b.className = isSel
+      ? "basemap-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-600 text-white"
+      : "basemap-btn px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700";
+  });
+}
+
+switchBasemap("street");
+
+// Layer Groups
+const darkenedGroup = L.layerGroup().addTo(map);
+const noHidingGroup = L.layerGroup().addTo(map);
+const mtrGroup = L.layerGroup();
+const districtsGroup = L.layerGroup();
+const questionLayersGroup = L.layerGroup().addTo(map);
+const poiPreviewGroup = L.layerGroup().addTo(map);
+const tempPinsGroup = L.layerGroup().addTo(map);
+let userLocationMarker = null;
+
+// Render Rule 43 Darkened Zones
+DARKENED_ZONES_KML.forEach(z => {
+  const latLngs = z.coords[0].map(c => [c[1], c[0]]);
+  L.polygon(latLngs, {
+    renderer: canvasRenderer,
+    color: "#0f172a",
+    weight: 1.5,
+    fillColor: "#0f172a",
+    fillOpacity: 0.30
+  }).bindTooltip(`${z.name}<br><small>Rule 43: No bus stops as transit station</small>`).addTo(darkenedGroup);
+});
+
+// Render Rule 2 & 3 No-Hiding Zones
+NO_HIDING_ZONES.forEach(z => {
+  const latLngs = z.coords[0].map(c => [c[1], c[0]]);
+  L.polygon(latLngs, {
+    renderer: canvasRenderer,
+    color: "#e11d48",
+    weight: 1.5,
+    dashArray: "6,4",
+    fillColor: "#f43f5e",
+    fillOpacity: 0.18
+  }).bindTooltip(z.name).addTo(noHidingGroup);
+});
+
+// Render 98 MTR Stations
+MTR_STATIONS.forEach(st => {
+  L.circleMarker([st.lat, st.lng], {
+    renderer: canvasRenderer,
+    radius: st.interchange ? 5.5 : 4,
+    color: "#ffffff",
+    weight: 1.5,
+    fillColor: st.interchange ? "#4f46e5" : "#0ea5e9",
+    fillOpacity: 0.95
+  }).bindTooltip(
+    `<strong>${st.name}</strong> (${st.zh})<br><small>${st.lines.join(" / ")} · Tile: ${st.color}${st.interchange ? " · Interchange" : ""}</small>`
+  ).addTo(mtrGroup);
+});
+
+// Render 18 Districts
+function renderDistrictsOverlay() {
+  districtsGroup.clearLayers();
+  ADMIN_LAYER_2.forEach(d => {
+    const geom = d.geojson || turf.polygon(d.coords);
+    L.geoJSON(geom, {
+      renderer: canvasRenderer,
+      style: {
+        color: "#059669",
+        weight: 1.5,
+        fillColor: "#10b981",
+        fillOpacity: 0.08
+      }
+    }).bindTooltip(`<strong>${d.name}</strong>${d.zh ? ` (${d.zh})` : ""}<br><small>${d.region}</small>`).addTo(districtsGroup);
+  });
+}
+renderDistrictsOverlay();
+
+const DISTRICTS_CACHE_KEY = "hk_18_districts_parsed_v2";
+
+function updateDistrictSourceUI(label) {
+  const el = document.getElementById("districtSourceStatus");
+  if (el) el.textContent = label;
+}
+
+// Safely simplify a Polygon or MultiPolygon feature for smooth mobile Turf.js & Canvas rendering
+function safeSimplifyPolygonCoords(polyCoords, tolerance) {
+  try {
+    const poly = turf.polygon(polyCoords);
+    const simp = turf.simplify(poly, { tolerance, highQuality: false });
+    if (simp && simp.geometry && simp.geometry.coordinates && simp.geometry.coordinates[0] && simp.geometry.coordinates[0].length >= 4) {
+      return simp.geometry.coordinates;
+    }
+  } catch (_) {}
+  return polyCoords;
+}
+
+function parseDistrictGeoJSON(fc, tolerance = 0.0004) {
+  if (!fc || !Array.isArray(fc.features)) return null;
+  const grouped = {};
+
+  fc.features.forEach(f => {
+    if (!f || !f.geometry) return;
+    const key = resolveDistrictKey(f.properties || {});
+    if (!key) return;
+    if (!grouped[key]) {
+      grouped[key] = {
+        name: key,
+        zh: (f.properties && f.properties["地區"]) || "",
+        region: DISTRICT_TO_REGION[key],
+        polys: []
+      };
+    }
+    const { type, coordinates } = f.geometry;
+    if (type === "Polygon" && Array.isArray(coordinates)) {
+      grouped[key].polys.push(safeSimplifyPolygonCoords(coordinates, tolerance));
+    } else if (type === "MultiPolygon" && Array.isArray(coordinates)) {
+      coordinates.forEach(p => {
+        if (Array.isArray(p)) grouped[key].polys.push(safeSimplifyPolygonCoords(p, tolerance));
+      });
+    }
+  });
+
+  const parsed = Object.values(grouped)
+    .filter(item => item.polys.length > 0)
+    .map(item => ({
+      name: item.name,
+      zh: item.zh,
+      region: item.region,
+      geojson: item.polys.length === 1
+        ? turf.polygon(item.polys[0])
+        : turf.multiPolygon(item.polys)
+    }));
+
+  return parsed.length > 0 ? parsed : null;
+}
+
+function applyParsedDistricts(parsed, sourceLabel, persist = true) {
+  ADMIN_LAYER_2 = parsed;
+  regionFeatureCache = {}; // Clear dissolved Layer 1 cache so regions recompute cleanly
+  renderDistrictsOverlay();
+  updateDistrictSourceUI(sourceLabel);
+  if (typeof updateMatchPreview === "function") updateMatchPreview();
+  if (typeof updateMeasurePreview === "function") updateMeasurePreview();
+
+  if (persist) {
+    try {
+      localStorage.setItem(DISTRICTS_CACHE_KEY, JSON.stringify({ sourceLabel, districts: parsed }));
+    } catch (_) {
+      // Ignore quota errors if browser storage is full
+    }
+  }
+}
+
+// Auto-load official HKSAR hksar_18_district_boundary.json (with cached offline copy & CORS-safe fallback mirrors)
+async function tryUpgradeOfficialDistricts() {
+  try {
+    const cachedRaw = localStorage.getItem(DISTRICTS_CACHE_KEY);
+    if (cachedRaw) {
+      const cached = JSON.parse(cachedRaw);
+      if (cached && Array.isArray(cached.districts) && cached.districts.length === 18) {
+        applyParsedDistricts(cached.districts, cached.sourceLabel || "Official HKSAR (Cached)", false);
+        return;
+      }
+    }
+  } catch (_) {}
+
+  const SOURCES = [
+    {
+      url: "https://www.had.gov.hk/psi/hong-kong-administrative-boundaries/hksar_18_district_boundary.json",
+      label: "Official HKSAR HAD (18)"
+    },
+    {
+      url: "https://raw.githubusercontent.com/julianmak/OCES3301_data_analysis/main/hksar_18_district_boundary.json",
+      label: "Official HKSAR Mirror (18)"
+    },
+    {
+      url: "https://raw.githubusercontent.com/laijackylai/hkdsm/main/Hong_Kong_18_Districts.geojson",
+      label: "HK 18 Districts GeoJSON"
+    }
+  ];
+
+  for (const src of SOURCES) {
+    try {
+      const res = await fetch(src.url);
+      if (!res.ok) continue;
+      const fc = await res.json();
+      const parsed = parseDistrictGeoJSON(fc, 0.0004);
+      if (parsed && parsed.length === 18) {
+        applyParsedDistricts(parsed, src.label, true);
+        return;
+      }
+    } catch (_) {
+      // Try next mirror silently
+    }
+  }
+
+  updateDistrictSourceUI("Offline Fallback (Import JSON)");
+}
+tryUpgradeOfficialDistricts();
+
+/* ============================================================================
+   4. GEOMETRY ENGINE (TURF.JS SHADING HELPERS)
+   ============================================================================ */
+
+const SHADE_COLORS = ["#ef4444", "#f97316", "#8b5cf6", "#ec4899", "#0ea5e9", "#14b8a6", "#eab308"];
+let shadeColorIdx = 0;
+
+function nextShadeColor() {
+  const c = SHADE_COLORS[shadeColorIdx % SHADE_COLORS.length];
+  shadeColorIdx++;
+  return c;
+}
+
+function shadeOutside(keepPoly) {
+  try {
+    return turf.difference(WORLD_POLY, keepPoly) || WORLD_POLY;
+  } catch (e) {
+    console.warn("shadeOutside fallback:", e);
+    return WORLD_POLY;
+  }
+}
+
+function unionPolys(polys) {
+  const valid = polys.filter(Boolean);
+  if (valid.length === 0) return null;
+  let acc = valid[0];
+  for (let i = 1; i < valid.length; i++) {
+    try {
+      const u = turf.union(acc, valid[i]);
+      if (u) acc = u;
+    } catch (_) {}
+  }
+  return acc;
+}
+
+function getDistrictFeature(d) {
+  return d.geojson ? d.geojson : turf.polygon(d.coords);
+}
+
+function getRegionFeature(regionName) {
+  if (regionFeatureCache[regionName]) return regionFeatureCache[regionName];
+  // Use slightly simplified copies for fast, clean dissolving of internal district seams
+  const matching = ADMIN_LAYER_2
+    .filter(d => d.region === regionName)
+    .map(d => {
+      const feat = getDistrictFeature(d);
+      try {
+        return turf.simplify(feat, { tolerance: 0.0008, highQuality: false }) || feat;
+      } catch (_) {
+        return feat;
+      }
+    });
+  const dissolved = unionPolys(matching);
+  if (dissolved) regionFeatureCache[regionName] = dissolved;
+  return dissolved;
+}
+
+// Compute perpendicular bisector half-plane for Thermometer
+function buildHalfPlane(latA, lngA, latB, lngB, keepCloserToB) {
+  const midLat = (latA + latB) / 2;
+  const midLng = (lngA + lngB) / 2;
+  // Local metric projection around Hong Kong (~22.3N)
+  const cosLat = Math.cos(midLat * Math.PI / 180);
+  const dx = (lngB - lngA) * cosLat;
+  const dy = (latB - latA);
+  const len = Math.hypot(dx, dy) || 1e-6;
+  const ux = dx / len; // unit vector A -> B
+  const uy = dy / len;
+  const px = -uy;      // perpendicular unit vector
+  const py = ux;
+
+  const BIG = 2.0; // degrees (~200km, covers all HK)
+  const dir = keepCloserToB ? 1 : -1;
+
+  const p1 = [midLng + (px * BIG) / cosLat, midLat + py * BIG];
+  const p2 = [midLng - (px * BIG) / cosLat, midLat - py * BIG];
+  const p3 = [p2[0] + (ux * dir * BIG) / cosLat, p2[1] + uy * dir * BIG];
+  const p4 = [p1[0] + (ux * dir * BIG) / cosLat, p1[1] + uy * dir * BIG];
+
+  const halfPlane = turf.polygon([[p1, p2, p3, p4, p1]]);
+  return turf.intersect(WORLD_POLY, halfPlane);
+}
+
+// Build Voronoi cells for an array of points [{lat, lng, ...}]
+function buildVoronoiCells(points) {
+  if (!points || points.length === 0) return [];
+  if (points.length === 1) return [{ point: points[0], cell: WORLD_POLY }];
+  const fc = turf.featureCollection(points.map((p, idx) => turf.point([p.lng, p.lat], { idx })));
+  const vor = turf.voronoi(fc, { bbox: HK_BBOX });
+  const result = [];
+  if (vor && vor.features) {
+    vor.features.forEach((cell, i) => {
+      if (cell) result.push({ point: points[i], cell });
+    });
+  }
+  return result;
+}
+
+// Find nearest item in array of {lat, lng}
+function findNearest(lat, lng, list) {
+  if (!list || list.length === 0) return null;
+  const pt = turf.point([lng, lat]);
+  let best = null;
+  let bestDist = Infinity;
+  list.forEach(item => {
+    const d = turf.distance(pt, turf.point([item.lng, item.lat]), { units: "kilometers" });
+    if (d < bestDist) {
+      bestDist = d;
+      best = item;
+    }
+  });
+  return { item: best, distKm: bestDist };
+}
+
+/* ============================================================================
+   5. LAYER MANAGEMENT & RENDERING
+   ============================================================================ */
+
+function addQuestionLayer(title, subtitle, geojson, color, extraMarkers = []) {
+  const id = "q_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+  const item = {
+    id,
+    title,
+    subtitle,
+    color: color || nextShadeColor(),
+    visible: true,
+    geojson,
+    extraMarkers
+  };
+  drawnLayers.unshift(item);
+  saveState();
+  renderAllQuestionLayers();
+  renderActiveLayersList();
+  showToast(`Added: ${title}`);
+}
+
+function renderAllQuestionLayers() {
+  questionLayersGroup.clearLayers();
+  drawnLayers.forEach(layer => {
+    if (!layer.visible || !layer.geojson) return;
+    L.geoJSON(layer.geojson, {
+      renderer: canvasRenderer,
+      style: {
+        color: layer.color,
+        weight: 2,
+        fillColor: layer.color,
+        fillOpacity: shadeOpacity
+      }
+    }).bindTooltip(`<strong>${layer.title}</strong><br><small>${layer.subtitle}</small>`).addTo(questionLayersGroup);
+
+    if (layer.extraMarkers && layer.extraMarkers.length) {
+      layer.extraMarkers.forEach(m => {
+        L.circleMarker([m.lat, m.lng], {
+          renderer: canvasRenderer,
+          radius: 5,
+          color: "#ffffff",
+          weight: 2,
+          fillColor: layer.color,
+          fillOpacity: 1
+        }).bindTooltip(m.label || layer.title).addTo(questionLayersGroup);
+      });
+    }
+  });
+
+  const activeCount = drawnLayers.filter(l => l.visible).length;
+  document.getElementById("statusSubtitle").textContent = `${activeCount} active question layer${activeCount === 1 ? "" : "s"}`;
+  document.getElementById("layerCountBadge").textContent = drawnLayers.length;
+}
+
+function renderActiveLayersList() {
+  const container = document.getElementById("activeLayersList");
+  if (drawnLayers.length === 0) {
+    container.innerHTML = `
+      <div class="text-center py-8 text-xs text-slate-400">
+        No questions drawn yet. Switch to the <strong>Draw</strong> tab to shade the map.
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = drawnLayers.map(l => `
+    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-3.5 h-3.5 rounded-full shrink-0 border border-black/10" style="background:${l.color}"></span>
+        <div class="min-w-0">
+          <div class="text-xs font-bold text-slate-800 truncate">${escapeHtml(l.title)}</div>
+          <div class="text-[11px] text-slate-500 truncate">${escapeHtml(l.subtitle)}</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button data-toggle-layer="${l.id}" class="p-1.5 rounded-lg ${l.visible ? "bg-indigo-50 text-indigo-600" : "bg-slate-100 text-slate-400"} hover:bg-indigo-100" title="Toggle">
+          <i data-lucide="${l.visible ? "eye" : "eye-off"}" class="w-4 h-4"></i>
+        </button>
+        <button data-delete-layer="${l.id}" class="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100" title="Delete">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  `).join("");
+
+  refreshIcons();
+
+  container.querySelectorAll("[data-toggle-layer]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const layer = drawnLayers.find(x => x.id === btn.dataset.toggleLayer);
+      if (layer) {
+        layer.visible = !layer.visible;
+        saveState();
+        renderAllQuestionLayers();
+        renderActiveLayersList();
+      }
+    });
+  });
+
+  container.querySelectorAll("[data-delete-layer]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      drawnLayers = drawnLayers.filter(x => x.id !== btn.dataset.deleteLayer);
+      saveState();
+      renderAllQuestionLayers();
+      renderActiveLayersList();
+    });
+  });
+}
+
+/* ============================================================================
+   6. QUESTION FORM RENDERERS (ALL 5 S8 QUESTION TYPES)
+   ============================================================================ */
+
+function pinButtonHtml(id, label, pinObj) {
+  const coordsTxt = pinObj ? `${pinObj.lat.toFixed(4)}, ${pinObj.lng.toFixed(4)}` : "Tap to pick on map";
+  return `
+    <div class="flex items-center gap-1.5">
+      <button type="button" id="${id}" class="flex-1 flex items-center justify-between px-3 py-2 rounded-xl border ${pinObj ? "border-indigo-300 bg-indigo-50/70 text-indigo-900" : "border-slate-200 bg-slate-50 text-slate-600"} text-xs font-semibold hover:bg-indigo-50 transition">
+        <span class="flex items-center gap-1.5 truncate"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>${label}</span>
+        <span class="font-mono text-[11px] opacity-80 ml-2">${coordsTxt}</span>
+      </button>
+      <button type="button" data-use-gps="${id}" title="Use My GPS" class="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600">
+        <i data-lucide="locate-fixed" class="w-4 h-4"></i>
+      </button>
+    </div>`;
+}
+
+function renderQuestionForm() {
+  const el = document.getElementById("questionForm");
+
+  if (activeQType === "radar") {
+    el.innerHTML = `
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Seeker Position</label>
+          ${pinButtonHtml("pickRadarPin", "Center Pin", formPins.radar)}
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Radius (Metric)</label>
+          <div class="grid grid-cols-4 gap-1.5 mb-2">
+            ${[0.4, 0.8, 1.6, 4.8, 8, 16, 40].map(km => `
+              <button type="button" data-radar-km="${km}" class="radar-preset py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-indigo-50 text-xs font-semibold text-slate-700">${km < 1 ? (km*1000)+"m" : km+"km"}</button>
+            `).join("")}
+          </div>
+          <input id="radarKmInput" type="number" step="0.1" min="0.05" value="1.6" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold" placeholder="Custom km" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Hider Answer</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" id="btnDrawRadarYes" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">YES (Shade Outside)</button>
+            <button type="button" id="btnDrawRadarNo" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm">NO (Shade Inside)</button>
+          </div>
+        </div>
+      </div>`;
+    bindPinButton("pickRadarPin", "radar", "Tap Seeker position for Radar");
+    el.querySelectorAll(".radar-preset").forEach(b => {
+      b.addEventListener("click", () => {
+        document.getElementById("radarKmInput").value = b.dataset.radarKm;
+      });
+    });
+    document.getElementById("btnDrawRadarYes").addEventListener("click", () => drawRadar(true));
+    document.getElementById("btnDrawRadarNo").addEventListener("click", () => drawRadar(false));
+  }
+
+  else if (activeQType === "thermo") {
+    let distText = "Pick both pins to see distance";
+    if (formPins.thermoA && formPins.thermoB) {
+      const d = turf.distance(
+        turf.point([formPins.thermoA.lng, formPins.thermoA.lat]),
+        turf.point([formPins.thermoB.lng, formPins.thermoB.lat]),
+        { units: "kilometers" }
+      );
+      distText = `Distance A → B: ${d < 1 ? Math.round(d*1000) + "m" : d.toFixed(2) + " km"}`;
+    }
+    el.innerHTML = `
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Start Point (Pin A)</label>
+          ${pinButtonHtml("pickThermoA", "Start (A)", formPins.thermoA)}
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">End Point (Pin B)</label>
+          ${pinButtonHtml("pickThermoB", "End (B)", formPins.thermoB)}
+        </div>
+        <div class="text-[11px] font-semibold text-indigo-700 bg-indigo-50 rounded-xl px-3 py-2 flex items-center justify-between">
+          <span>${distText}</span>
+          <span class="text-slate-400">800m / 3 / 4.8 / 10 / 16km</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" id="btnThermoHotter" class="py-2.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-sm">HOTTER (Closer to B)</button>
+          <button type="button" id="btnThermoColder" class="py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm">COLDER (Closer to A)</button>
+        </div>
+      </div>`;
+    bindPinButton("pickThermoA", "thermoA", "Tap Start Point (A)");
+    bindPinButton("pickThermoB", "thermoB", "Tap End Point (B)");
+    document.getElementById("btnThermoHotter").addEventListener("click", () => drawThermo(true));
+    document.getElementById("btnThermoColder").addEventListener("click", () => drawThermo(false));
+  }
+
+  else if (activeQType === "tentacles") {
+    el.innerHTML = `
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Seeker Position</label>
+          ${pinButtonHtml("pickTentaclePin", "Center Pin", formPins.tentacle)}
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Category</label>
+            <select id="tentacleCat" class="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-semibold bg-white">
+              <option value="museum">Museums (D4P2)</option>
+              <option value="library">Libraries (D4P2)</option>
+              <option value="movie_theater">Movie Theaters (D4P2)</option>
+              <option value="hospital">Hospitals (D4P2)</option>
+              <option value="sports_centre">Sports Centres (D4P2)</option>
+              <option value="mall">Malls (D6P3)</option>
+              <option value="school">Schools (D6P3)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Radius (km)</label>
+            <input id="tentacleKm" type="number" step="0.1" value="1.6" class="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-semibold" />
+          </div>
+        </div>
+        <button type="button" id="btnScanTentacles" class="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold">Scan POIs in Radius</button>
+        <div id="tentacleResults" class="space-y-2"></div>
+      </div>`;
+    bindPinButton("pickTentaclePin", "tentacle", "Tap Seeker position for Tentacles");
+    document.getElementById("btnScanTentacles").addEventListener("click", scanTentacles);
+  }
+
+  else if (activeQType === "matching") {
+    el.innerHTML = `
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Seeker Position</label>
+          ${pinButtonHtml("pickMatchPin", "Seeker Pin", formPins.match)}
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Matching Attribute</label>
+          <select id="matchCategory" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold bg-white">
+            <optgroup label="Administrative Regions">
+              <option value="admin1">1st Admin Region (HKI / Kln / NT)</option>
+              <option value="admin2">2nd Admin Region (18 Districts)</option>
+            </optgroup>
+            <optgroup label="MTR Station Attributes">
+              <option value="mtr_line">MTR Transit Line (9 Main + AEL)</option>
+              <option value="mtr_len_en">Station English Name Length (No Spaces)</option>
+              <option value="mtr_len_zh">Station Chinese Name Length (No Spaces)</option>
+              <option value="mtr_start">MTR Station Starting Letter</option>
+              <option value="mtr_end">MTR Station Ending Letter</option>
+              <option value="mtr_interchange">MTR Interchange Station (MTR-to-MTR)</option>
+              <option value="mtr_color">MTR Station Wall Tile Colour</option>
+            </optgroup>
+            <optgroup label="Nearest POI (Voronoi)">
+              ${[
+                "airport","ferry_pier","mountain","park","amusement_park","zoo","aquarium",
+                "golf_course","museum","movie_theater","bowling","football_pitch","temple",
+                "country_park","hiking_trail","apple_store","pop_mart","toysrus",
+                "convenience_store","hospital","library","consulate","sports_centre","study_room","custom_street"
+              ].map(k => `<option value="poi:${k}">${POI_CATEGORY_LABELS[k]}</option>`).join("")}
+            </optgroup>
+          </select>
+        </div>
+        <div id="matchPreviewInfo" class="text-[11px] bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-600">
+          Pick a Seeker pin to detect your nearest value.
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" id="btnMatchYes" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">SAME (Keep Match)</button>
+          <button type="button" id="btnMatchNo" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm">DIFFERENT (Shade Match)</button>
+        </div>
+      </div>`;
+    bindPinButton("pickMatchPin", "match", "Tap Seeker position for Matching");
+    document.getElementById("matchCategory").addEventListener("change", updateMatchPreview);
+    document.getElementById("btnMatchYes").addEventListener("click", () => drawMatching(true));
+    document.getElementById("btnMatchNo").addEventListener("click", () => drawMatching(false));
+    updateMatchPreview();
+  }
+
+  else if (activeQType === "measuring") {
+    el.innerHTML = `
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Seeker Position</label>
+          ${pinButtonHtml("pickMeasurePin", "Seeker Pin", formPins.measure)}
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Measure Distance To</label>
+          <select id="measureTarget" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold bg-white">
+            <optgroup label="Transit & Tracks">
+              <option value="poi:airport">Commercial Airport (HKIA)</option>
+              <option value="line:mtr_lines">MTR Line (High Speed Train Line)</option>
+              <option value="mtr_station">MTR Station (98)</option>
+              <option value="poi:tram_station">Tram Station</option>
+              <option value="poi:light_rail_station">Light Rail Station</option>
+              <option value="poi:ferry_pier">Ferry Pier</option>
+              <option value="line:tram_track">Tram Track</option>
+              <option value="line:light_rail_track">Light Rail Track</option>
+            </optgroup>
+            <optgroup label="Borders & Nature">
+              <option value="line:sz_border">International Border (HK–Shenzhen)</option>
+              <option value="border:admin1">1st Admin Division Border</option>
+              <option value="border:admin2">2nd Admin Division Border</option>
+              <option value="line:coastline">Coastline</option>
+              <option value="poi:water_body">Body of Water</option>
+              <option value="poi:mountain">Mountain</option>
+              <option value="poi:park">Park</option>
+            </optgroup>
+            <optgroup label="POIs & Landmarks">
+              ${[
+                "amusement_park","zoo","aquarium","golf_course","museum","movie_theater",
+                "country_park","hiking_trail","convenience_store","public_housing",
+                "university","mtr_depot","hospital","library","consulate","sports_centre","study_room"
+              ].map(k => `<option value="poi:${k}">${POI_CATEGORY_LABELS[k]}</option>`).join("")}
+            </optgroup>
+          </select>
+        </div>
+        <div id="measurePreviewInfo" class="text-[11px] bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-600">
+          Pick a Seeker pin to measure your distance.
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" id="btnMeasureCloser" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">CLOSER (Shade Outside)</button>
+          <button type="button" id="btnMeasureFurther" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm">FURTHER (Shade Inside)</button>
+        </div>
+      </div>`;
+    bindPinButton("pickMeasurePin", "measure", "Tap Seeker position for Measuring");
+    document.getElementById("measureTarget").addEventListener("change", updateMeasurePreview);
+    document.getElementById("btnMeasureCloser").addEventListener("click", () => drawMeasuring(true));
+    document.getElementById("btnMeasureFurther").addEventListener("click", () => drawMeasuring(false));
+    updateMeasurePreview();
+  }
+
+  refreshIcons();
+}
+
+function bindPinButton(btnId, formKey, bannerText) {
+  const btn = document.getElementById(btnId);
+  if (btn) {
+    btn.addEventListener("click", () => {
+      startPickMode(bannerText, (lat, lng) => {
+        formPins[formKey] = { lat, lng };
+        renderTempPins();
+        renderQuestionForm();
+      });
+    });
+  }
+  const gpsBtn = document.querySelector(`[data-use-gps="${btnId}"]`);
+  if (gpsBtn) {
+    gpsBtn.addEventListener("click", () => {
+      getMyLocation((lat, lng) => {
+        formPins[formKey] = { lat, lng };
+        renderTempPins();
+        renderQuestionForm();
+      });
+    });
+  }
+}
+
+function renderTempPins() {
+  tempPinsGroup.clearLayers();
+  Object.entries(formPins).forEach(([k, pt]) => {
+    if (!pt) return;
+    L.circleMarker([pt.lat, pt.lng], {
+      radius: 7,
+      color: "#ffffff",
+      weight: 2.5,
+      fillColor: "#4f46e5",
+      fillOpacity: 1
+    }).bindTooltip(`Draft Pin (${k})`).addTo(tempPinsGroup);
+  });
+}
+
+/* ============================================================================
+   7. QUESTION DRAWING LOGIC
+   ============================================================================ */
+
+function drawRadar(isYes) {
+  const pin = formPins.radar;
+  if (!pin) return showToast("Please pick a Seeker pin first.");
+  const km = parseFloat(document.getElementById("radarKmInput").value);
+  if (!km || km <= 0) return showToast("Enter a valid radius in km.");
+
+  const circle = turf.circle([pin.lng, pin.lat], km, { steps: 64, units: "kilometers" });
+  const shaded = isYes ? shadeOutside(circle) : circle;
+  const labelDist = km < 1 ? `${Math.round(km * 1000)}m` : `${km}km`;
+  addQuestionLayer(
+    `Radar ${labelDist} — ${isYes ? "YES" : "NO"}`,
+    isYes ? `Within ${labelDist} of pin` : `Outside ${labelDist} of pin`,
+    shaded,
+    null,
+    [{ lat: pin.lat, lng: pin.lng, label: `Radar ${labelDist}` }]
+  );
+  closeMobileDrawer();
+}
+
+function drawThermo(isHotter) {
+  const a = formPins.thermoA;
+  const b = formPins.thermoB;
+  if (!a || !b) return showToast("Pick both Start (A) and End (B) pins.");
+
+  const keepHalf = buildHalfPlane(a.lat, a.lng, b.lat, b.lng, isHotter);
+  const shaded = shadeOutside(keepHalf);
+  addQuestionLayer(
+    `Thermometer — ${isHotter ? "HOTTER" : "COLDER"}`,
+    isHotter ? "Closer to B than A" : "Closer to A than B",
+    shaded,
+    null,
+    [
+      { lat: a.lat, lng: a.lng, label: "Thermo Start (A)" },
+      { lat: b.lat, lng: b.lng, label: "Thermo End (B)" }
+    ]
+  );
+  closeMobileDrawer();
+}
+
+function scanTentacles() {
+  const pin = formPins.tentacle;
+  if (!pin) return showToast("Please pick a Seeker pin first.");
+  const cat = document.getElementById("tentacleCat").value;
+  const km = parseFloat(document.getElementById("tentacleKm").value) || 1.6;
+  const list = userPois[cat] || [];
+  const center = turf.point([pin.lng, pin.lat]);
+
+  const inside = list.filter(p => turf.distance(center, turf.point([p.lng, p.lat]), { units: "kilometers" }) <= km);
+  const resDiv = document.getElementById("tentacleResults");
+
+  if (inside.length === 0) {
+    resDiv.innerHTML = `<div class="text-xs text-amber-700 bg-amber-50 p-2.5 rounded-xl">No ${POI_CATEGORY_LABELS[cat]} found within ${km}km. Add pins in the POIs tab or increase radius.</div>`;
+    return;
+  }
+
+  resDiv.innerHTML = `
+    <div class="text-[11px] font-semibold text-slate-500">Found ${inside.length} in ${km}km — pick Hider's answer:</div>
+    <select id="tentacleChoice" class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold bg-white">
+      <option value="__NULL__">NULL (Hider is outside ${km}km)</option>
+      ${inside.map((p, idx) => `<option value="${idx}">${escapeHtml(p.name)}</option>`).join("")}
+    </select>
+    <button type="button" id="btnDrawTentacle" class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm">Draw Tentacle Shading</button>
+  `;
+
+  document.getElementById("btnDrawTentacle").addEventListener("click", () => {
+    const choice = document.getElementById("tentacleChoice").value;
+    const circle = turf.circle([pin.lng, pin.lat], km, { steps: 64, units: "kilometers" });
+    if (choice === "__NULL__") {
+      addQuestionLayer(
+        `Tentacles (${POI_CATEGORY_LABELS[cat]}) — NULL`,
+        `Outside ${km}km radius`,
+        circle,
+        null,
+        [{ lat: pin.lat, lng: pin.lng, label: "Tentacle Center" }]
+      );
+    } else {
+      const target = inside[parseInt(choice, 10)];
+      const cells = buildVoronoiCells(inside);
+      const matchCell = cells.find(c => c.point === target);
+      const keepZone = matchCell ? (turf.intersect(matchCell.cell, circle) || circle) : circle;
+      addQuestionLayer(
+        `Tentacles: ${target.name}`,
+        `Closest ${POI_CATEGORY_LABELS[cat]} within ${km}km`,
+        shadeOutside(keepZone),
+        null,
+        [{ lat: target.lat, lng: target.lng, label: target.name }]
+      );
+    }
+    closeMobileDrawer();
+  });
+}
+
+function detectMatchingInfo() {
+  const pin = formPins.match;
+  if (!pin) return null;
+  const cat = document.getElementById("matchCategory").value;
+  const pt = turf.point([pin.lng, pin.lat]);
+
+  if (cat === "admin1" || cat === "admin2") {
+    let foundDistrict = ADMIN_LAYER_2.find(d => {
+      try { return turf.booleanPointInPolygon(pt, getDistrictFeature(d)); } catch (_) { return false; }
+    });
+    if (!foundDistrict) {
+      // Fallback: nearest district centroid
+      let bestD = Infinity;
+      ADMIN_LAYER_2.forEach(d => {
+        const c = turf.centroid(getDistrictFeature(d));
+        const dist = turf.distance(pt, c);
+        if (dist < bestD) { bestD = dist; foundDistrict = d; }
+      });
+    }
+    if (cat === "admin1") {
+      return { label: foundDistrict.region, poly: getRegionFeature(foundDistrict.region) };
+    }
+    return { label: foundDistrict.name, poly: getDistrictFeature(foundDistrict) };
+  }
+
+  if (cat.startsWith("mtr_")) {
+    const nearest = findNearest(pin.lat, pin.lng, MTR_STATIONS);
+    if (!nearest) return null;
+    const st = nearest.item;
+    let matchValue = "";
+    let filterFn = null;
+
+    if (cat === "mtr_line") {
+      matchValue = st.lines.join(" / ");
+      filterFn = s => s.lines.some(l => st.lines.includes(l));
+    } else if (cat === "mtr_len_en") {
+      const len = st.name.replace(/\s+/g, "").length;
+      matchValue = `${len} letters (${st.name})`;
+      filterFn = s => s.name.replace(/\s+/g, "").length === len;
+    } else if (cat === "mtr_len_zh") {
+      const len = st.zh.replace(/\s+/g, "").length;
+      matchValue = `${len} chars (${st.zh})`;
+      filterFn = s => s.zh.replace(/\s+/g, "").length === len;
+    } else if (cat === "mtr_start") {
+      const ch = st.name.trim()[0].toUpperCase();
+      matchValue = `Starts with "${ch}" (${st.name})`;
+      filterFn = s => s.name.trim()[0].toUpperCase() === ch;
+    } else if (cat === "mtr_end") {
+      const ch = st.name.trim().slice(-1).toUpperCase();
+      matchValue = `Ends with "${ch}" (${st.name})`;
+      filterFn = s => s.name.trim().slice(-1).toUpperCase() === ch;
+    } else if (cat === "mtr_interchange") {
+      matchValue = st.interchange ? `Interchange (${st.name})` : `Non-Interchange (${st.name})`;
+      filterFn = s => s.interchange === st.interchange;
+    } else if (cat === "mtr_color") {
+      matchValue = `Tile: ${st.color} (${st.name})`;
+      filterFn = s => s.color === st.color;
+    }
+
+    return {
+      label: matchValue,
+      buildPoly: () => {
+        const cells = buildVoronoiCells(MTR_STATIONS);
+        const matchingCells = cells.filter(c => filterFn(c.point)).map(c => c.cell);
+        return unionPolys(matchingCells);
+      }
+    };
+  }
+
+  if (cat.startsWith("poi:")) {
+    const key = cat.slice(4);
+    const list = userPois[key] || [];
+    if (list.length === 0) return { empty: true, label: `No pins in ${POI_CATEGORY_LABELS[key]}` };
+    const nearest = findNearest(pin.lat, pin.lng, list);
+    return {
+      label: nearest.item.name,
+      buildPoly: () => {
+        const cells = buildVoronoiCells(list);
+        const hit = cells.find(c => c.point === nearest.item);
+        return hit ? hit.cell : WORLD_POLY;
+      }
+    };
+  }
+  return null;
+}
+
+function updateMatchPreview() {
+  const box = document.getElementById("matchPreviewInfo");
+  if (!box) return;
+  const info = detectMatchingInfo();
+  if (!info) {
+    box.innerHTML = "Pick a Seeker pin to detect your nearest value.";
+  } else if (info.empty) {
+    box.innerHTML = `<span class="text-amber-700 font-semibold">${escapeHtml(info.label)}</span> — add pins in the POIs tab.`;
+  } else {
+    box.innerHTML = `Detected at Seeker pin: <strong class="text-indigo-700">${escapeHtml(info.label)}</strong>`;
+  }
+}
+
+function drawMatching(isSame) {
+  const info = detectMatchingInfo();
+  if (!info || info.empty) return showToast("Pick a Seeker pin (and ensure category has pins).");
+  const matchPoly = info.poly || info.buildPoly();
+  if (!matchPoly) return showToast("Could not compute matching area.");
+
+  const shaded = isSame ? shadeOutside(matchPoly) : matchPoly;
+  addQuestionLayer(
+    `Match: ${info.label} (${isSame ? "SAME" : "DIFF"})`,
+    isSame ? `Matches ${info.label}` : `Does NOT match ${info.label}`,
+    shaded,
+    null,
+    [{ lat: formPins.match.lat, lng: formPins.match.lng, label: "Match Seeker Pin" }]
+  );
+  closeMobileDrawer();
+}
+
+function computeMeasureData() {
+  const pin = formPins.measure;
+  if (!pin) return null;
+  const target = document.getElementById("measureTarget").value;
+  const pt = turf.point([pin.lng, pin.lat]);
+
+  if (target === "mtr_station") {
+    const nearest = findNearest(pin.lat, pin.lng, MTR_STATIONS);
+    return {
+      label: `MTR Station (${nearest.item.name})`,
+      distKm: nearest.distKm,
+      bufferGeom: () => {
+        const circles = MTR_STATIONS.map(s => turf.circle([s.lng, s.lat], Math.max(nearest.distKm, 0.05), { steps: 24, units: "kilometers" }));
+        return unionPolys(circles);
+      }
+    };
+  }
+
+  if (target.startsWith("poi:")) {
+    const key = target.slice(4);
+    const list = userPois[key] || [];
+    if (list.length === 0) return { empty: true, label: `No pins in ${POI_CATEGORY_LABELS[key]}` };
+    const nearest = findNearest(pin.lat, pin.lng, list);
+    return {
+      label: `${POI_CATEGORY_LABELS[key]} (${nearest.item.name})`,
+      distKm: nearest.distKm,
+      bufferGeom: () => {
+        const circles = list.map(p => turf.circle([p.lng, p.lat], Math.max(nearest.distKm, 0.05), { steps: 32, units: "kilometers" }));
+        return unionPolys(circles);
+      }
+    };
+  }
+
+  if (target.startsWith("line:")) {
+    const key = target.slice(5);
+    const line = LINEAR_FEATURES[key];
+    let distKm = Infinity;
+    if (line.geometry.type === "LineString") {
+      distKm = turf.pointToLineDistance(pt, line, { units: "kilometers" });
+    } else {
+      line.geometry.coordinates.forEach(coords => {
+        const d = turf.pointToLineDistance(pt, turf.lineString(coords), { units: "kilometers" });
+        if (d < distKm) distKm = d;
+      });
+    }
+    const labelMap = {
+      sz_border: "HK–Shenzhen Border",
+      tram_track: "Tram Track",
+      light_rail_track: "Light Rail Track",
+      mtr_lines: "MTR Line",
+      coastline: "Coastline"
+    };
+    return {
+      label: labelMap[key] || key,
+      distKm,
+      bufferGeom: () => turf.buffer(line, Math.max(distKm, 0.05), { units: "kilometers" })
+    };
+  }
+
+  if (target === "border:admin1" || target === "border:admin2") {
+    const lines = [];
+    if (target === "border:admin1") {
+      ["Hong Kong Island", "Kowloon", "New Territories"].forEach(r => {
+        const f = getRegionFeature(r);
+        if (f) {
+          const l = turf.polygonToLine(f);
+          if (l.type === "FeatureCollection") l.features.forEach(x => lines.push(x));
+          else lines.push(l);
+        }
+      });
+    } else {
+      ADMIN_LAYER_2.forEach(d => {
+        const l = turf.polygonToLine(getDistrictFeature(d));
+        if (l.type === "FeatureCollection") l.features.forEach(x => lines.push(x));
+        else lines.push(l);
+      });
+    }
+    let distKm = Infinity;
+    lines.forEach(l => {
+      try {
+        if (l.geometry.type === "LineString") {
+          const d = turf.pointToLineDistance(pt, l, { units: "kilometers" });
+          if (d < distKm) distKm = d;
+        } else if (l.geometry.type === "MultiLineString") {
+          l.geometry.coordinates.forEach(c => {
+            const d = turf.pointToLineDistance(pt, turf.lineString(c), { units: "kilometers" });
+            if (d < distKm) distKm = d;
+          });
+        }
+      } catch (_) {}
+    });
+    return {
+      label: target === "border:admin1" ? "1st Admin Border" : "2nd Admin Border",
+      distKm,
+      bufferGeom: () => {
+        const bufs = lines.map(l => turf.buffer(l, Math.max(distKm, 0.05), { units: "kilometers" }));
+        return unionPolys(bufs);
+      }
+    };
+  }
+  return null;
+}
+
+function updateMeasurePreview() {
+  const box = document.getElementById("measurePreviewInfo");
+  if (!box) return;
+  const data = computeMeasureData();
+  if (!data) {
+    box.innerHTML = "Pick a Seeker pin to measure your distance.";
+  } else if (data.empty) {
+    box.innerHTML = `<span class="text-amber-700 font-semibold">${escapeHtml(data.label)}</span> — add pins in the POIs tab.`;
+  } else {
+    const dStr = data.distKm < 1 ? `${Math.round(data.distKm * 1000)}m` : `${data.distKm.toFixed(2)} km`;
+    box.innerHTML = `Distance to <strong>${escapeHtml(data.label)}</strong>: <strong class="text-indigo-700">${dStr}</strong>`;
+  }
+}
+
+function drawMeasuring(isCloser) {
+  const data = computeMeasureData();
+  if (!data || data.empty) return showToast("Pick a Seeker pin first.");
+  const buf = data.bufferGeom();
+  if (!buf) return showToast("Could not compute measuring zone.");
+
+  const shaded = isCloser ? shadeOutside(buf) : buf;
+  const dStr = data.distKm < 1 ? `${Math.round(data.distKm * 1000)}m` : `${data.distKm.toFixed(2)}km`;
+  addQuestionLayer(
+    `Measure: ${data.label} (${isCloser ? "CLOSER" : "FURTHER"})`,
+    `${isCloser ? "<" : ">"} ${dStr} from target`,
+    shaded,
+    null,
+    [{ lat: formPins.measure.lat, lng: formPins.measure.lng, label: `Measure (${dStr})` }]
+  );
+  closeMobileDrawer();
+}
+
+/* ============================================================================
+   8. RULE 27 POI MANAGER
+   ============================================================================ */
+
+function initPoiManager() {
+  const sel = document.getElementById("poiManagerSelect");
+  sel.innerHTML = Object.entries(POI_CATEGORY_LABELS)
+    .map(([k, lbl]) => `<option value="${k}">${lbl}</option>`).join("");
+  sel.addEventListener("change", renderPoiList);
+  renderPoiList();
+}
+
+function renderPoiList() {
+  const key = document.getElementById("poiManagerSelect").value;
+  const list = userPois[key] || [];
+  const box = document.getElementById("poiListContainer");
+  if (list.length === 0) {
+    box.innerHTML = `<div class="text-xs text-slate-400 text-center py-4">No pins in this category yet. Tap "+ Add Pin on Map".</div>`;
+    return;
+  }
+  box.innerHTML = list.map((p, idx) => `
+    <div class="flex items-center justify-between px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-100 text-xs">
+      <div class="min-w-0">
+        <div class="font-semibold text-slate-800 truncate">${escapeHtml(p.name)}</div>
+        <div class="text-[10px] font-mono text-slate-400">${p.lat.toFixed(4)}, ${p.lng.toFixed(4)}</div>
+      </div>
+      <button data-del-poi="${idx}" class="text-rose-500 hover:bg-rose-100 p-1 rounded-lg shrink-0">
+        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+      </button>
+    </div>
+  `).join("");
+  refreshIcons();
+
+  box.querySelectorAll("[data-del-poi]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const idx = parseInt(btn.dataset.delPoi, 10);
+      userPois[key].splice(idx, 1);
+      saveState();
+      renderPoiList();
+      previewCurrentPoiCategory(true);
+    });
+  });
+}
+
+function previewCurrentPoiCategory(silent = false) {
+  const key = document.getElementById("poiManagerSelect").value;
+  const list = userPois[key] || [];
+  poiPreviewGroup.clearLayers();
+  list.forEach(p => {
+    L.circleMarker([p.lat, p.lng], {
+      renderer: canvasRenderer,
+      radius: 6,
+      color: "#ffffff",
+      weight: 2,
+      fillColor: "#10b981",
+      fillOpacity: 0.95
+    }).bindTooltip(`<strong>${p.name}</strong><br><small>${POI_CATEGORY_LABELS[key]}</small>`).addTo(poiPreviewGroup);
+  });
+  if (!silent) {
+    showToast(`Showing ${list.length} pins for ${POI_CATEGORY_LABELS[key]}`);
+    closeMobileDrawer();
+  }
+}
+
+/* ============================================================================
+   9. TAP-TO-PICK MODE, 400M HIDING ZONE & GPS
+   ============================================================================ */
+
+function startPickMode(bannerText, callback) {
+  pickMode = { callback };
+  document.getElementById("pickBannerText").textContent = bannerText;
+  document.getElementById("pickBanner").classList.remove("hidden");
+  closeMobileDrawer();
+}
+
+function stopPickMode() {
+  pickMode = null;
+  document.getElementById("pickBanner").classList.add("hidden");
+}
+
+map.on("click", e => {
+  if (!pickMode) return;
+  const cb = pickMode.callback;
+  stopPickMode();
+  cb(e.latlng.lat, e.latlng.lng);
+  openMobileDrawer();
+});
+
+function dropHidingZone(lat, lng) {
+  if (hidingZoneLayer) map.removeLayer(hidingZoneLayer);
+  const nearestMtr = findNearest(lat, lng, MTR_STATIONS);
+  const pt = turf.point([lng, lat]);
+  const inDarkened = DARKENED_ZONES_KML.some(z => turf.booleanPointInPolygon(pt, turf.polygon(z.coords)));
+
+  hidingZoneLayer = L.layerGroup([
+    L.circle([lat, lng], {
+      radius: 400,
+      color: "#d97706",
+      weight: 2.5,
+      fillColor: "#f59e0b",
+      fillOpacity: 0.18
+    }),
+    L.circleMarker([lat, lng], {
+      radius: 6,
+      color: "#ffffff",
+      weight: 2,
+      fillColor: "#d97706",
+      fillOpacity: 1
+    }).bindPopup(
+      `<div class="text-xs space-y-1">
+        <div class="font-bold text-amber-800">400m Hiding Zone</div>
+        <div>Nearest MTR: <strong>${nearestMtr.item.name}</strong> (${Math.round(nearestMtr.distKm * 1000)}m)</div>
+        ${inDarkened ? '<div class="text-rose-600 font-semibold">Rule 43: Inside Darkened Zone (No bus stops!)</div>' : '<div class="text-emerald-700">Outside darkened zones</div>'}
+      </div>`
+    )
+  ]).addTo(map);
+
+  hidingZoneLayer.getLayers()[1].openPopup();
+  document.getElementById("btnClearHidingZone").classList.remove("hidden");
+}
+
+function getMyLocation(cb) {
+  if (!navigator.geolocation) return showToast("GPS not supported in this browser.");
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      const { latitude, longitude } = pos.coords;
+      map.setView([latitude, longitude], 15);
+      if (userLocationMarker) map.removeLayer(userLocationMarker);
+      userLocationMarker = L.circleMarker([latitude, longitude], {
+        radius: 7,
+        color: "#ffffff",
+        weight: 2.5,
+        fillColor: "#2563eb",
+        fillOpacity: 1
+      }).bindTooltip("Your GPS Location").addTo(map);
+      if (cb) cb(latitude, longitude);
+    },
+    () => showToast("Unable to get GPS location. Check permissions."),
+    { enableHighAccuracy: true, timeout: 8000 }
+  );
+}
+
+/* ============================================================================
+   10. SAVE / LOAD / SHARE
+   ============================================================================ */
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ drawnLayers, userPois }));
+  } catch (e) {
+    console.warn("Save failed:", e);
+  }
+}
+
+function loadStateFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    if (Array.isArray(data.drawnLayers)) drawnLayers = data.drawnLayers;
+    if (data.userPois) userPois = Object.assign(JSON.parse(JSON.stringify(DEFAULT_POIS)), data.userPois);
+  } catch (e) {
+    console.warn("Load failed:", e);
+  }
+}
+
+function copyTextFallback(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand("copy"); showToast("Copied to clipboard!"); }
+  catch (_) { showToast("Select and copy the code manually."); }
+  document.body.removeChild(ta);
+}
+
+/* ============================================================================
+   11. UI CONTROLS & EVENT WIRING
+   ============================================================================ */
+
+const drawerEl = document.getElementById("controlDrawer");
+function openMobileDrawer() { drawerEl.classList.remove("translate-y-full"); }
+function closeMobileDrawer() { drawerEl.classList.add("translate-y-full"); }
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => t.classList.add("hidden"), 2600);
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, s => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[s]));
+}
+
+// Drawer open/close
+document.getElementById("btnOpenDrawer").addEventListener("click", openMobileDrawer);
+document.getElementById("btnCloseDrawer").addEventListener("click", closeMobileDrawer);
+document.getElementById("btnCancelPick").addEventListener("click", stopPickMode);
+
+// Top buttons
+document.getElementById("btnLocate").addEventListener("click", () => getMyLocation());
+document.getElementById("btnLayersPopover").addEventListener("click", () => {
+  document.getElementById("overlaysPopover").classList.toggle("hidden");
+});
+document.getElementById("btnCloseOverlays").addEventListener("click", () => {
+  document.getElementById("overlaysPopover").classList.add("hidden");
+});
+
+// Overlay checkboxes
+document.getElementById("chkDarkened").addEventListener("change", e => {
+  e.target.checked ? darkenedGroup.addTo(map) : map.removeLayer(darkenedGroup);
+});
+document.getElementById("chkNoHiding").addEventListener("change", e => {
+  e.target.checked ? noHidingGroup.addTo(map) : map.removeLayer(noHidingGroup);
+});
+document.getElementById("chkMtrStations").addEventListener("change", e => {
+  e.target.checked ? mtrGroup.addTo(map) : map.removeLayer(mtrGroup);
+});
+document.getElementById("chkDistricts").addEventListener("change", e => {
+  e.target.checked ? districtsGroup.addTo(map) : map.removeLayer(districtsGroup);
+});
+
+// Import local HKSAR 18 District Boundary JSON (e.g. hksar_18_district_boundary.json)
+document.getElementById("fileImportDistricts").addEventListener("change", e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const fc = JSON.parse(ev.target.result);
+      const parsed = parseDistrictGeoJSON(fc, 0.0004);
+      if (!parsed || parsed.length === 0) {
+        showToast("No valid HK district polygons found in JSON.");
+        return;
+      }
+      applyParsedDistricts(parsed, `${file.name} (${parsed.length})`, true);
+      const chk = document.getElementById("chkDistricts");
+      if (chk && !chk.checked) {
+        chk.checked = true;
+        districtsGroup.addTo(map);
+      }
+      showToast(`Loaded ${parsed.length} official district boundaries!`);
+    } catch (_) {
+      showToast("Could not parse district boundary JSON.");
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = "";
+});
+
+// 400m Hiding Zone button
+document.getElementById("btnHidingZoneTool").addEventListener("click", () => {
+  document.getElementById("overlaysPopover").classList.add("hidden");
+  startPickMode("Tap center station for 400m Hiding Zone", (lat, lng) => {
+    dropHidingZone(lat, lng);
+  });
+});
+document.getElementById("btnClearHidingZone").addEventListener("click", () => {
+  if (hidingZoneLayer) map.removeLayer(hidingZoneLayer);
+  hidingZoneLayer = null;
+  document.getElementById("btnClearHidingZone").classList.add("hidden");
+});
+
+// Basemap switcher
+document.querySelectorAll(".basemap-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    switchBasemap(btn.dataset.basemap);
+  });
+});
+
+// Shading opacity slider
+document.getElementById("shadeOpacity").addEventListener("input", e => {
+  const val = parseInt(e.target.value, 10);
+  shadeOpacity = val / 100;
+  document.getElementById("opacityVal").textContent = `${val}%`;
+  renderAllQuestionLayers();
+});
+
+// Main Tabs
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const target = btn.dataset.tab;
+    document.querySelectorAll(".tab-btn").forEach(b => {
+      b.classList.remove("bg-indigo-600", "text-white");
+      b.classList.add("text-slate-600", "hover:bg-slate-100");
+    });
+    btn.classList.add("bg-indigo-600", "text-white");
+    btn.classList.remove("text-slate-600", "hover:bg-slate-100");
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+    document.getElementById(`tab-${target}`).classList.remove("hidden");
+  });
+});
+
+// Question Type Switcher
+document.querySelectorAll(".qtype-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    activeQType = btn.dataset.qtype;
+    document.querySelectorAll(".qtype-btn").forEach(b => {
+      b.className = "qtype-btn py-2 rounded-lg text-[11px] font-semibold text-slate-600";
+    });
+    btn.className = "qtype-btn py-2 rounded-lg text-[11px] font-semibold bg-white text-indigo-700 shadow-sm";
+    renderQuestionForm();
+  });
+});
+
+// Clear all layers
+document.getElementById("btnClearAllLayers").addEventListener("click", () => {
+  drawnLayers = [];
+  saveState();
+  renderAllQuestionLayers();
+  renderActiveLayersList();
+  showToast("Cleared all drawn layers.");
+});
+
+// POI Manager buttons
+document.getElementById("btnShowPoiCategory").addEventListener("click", () => previewCurrentPoiCategory(false));
+document.getElementById("btnAddCustomPoi").addEventListener("click", () => {
+  startPickMode("Tap on map to add custom POI pin", (lat, lng) => {
+    pendingCustomPoiCoords = { lat, lng };
+    document.getElementById("addPoiCoordsText").textContent = `Coordinates: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    document.getElementById("inputPoiName").value = "";
+    document.getElementById("modalAddPoi").classList.remove("hidden");
+  });
+});
+document.getElementById("btnCancelPoiModal").addEventListener("click", () => {
+  document.getElementById("modalAddPoi").classList.add("hidden");
+});
+document.getElementById("btnConfirmPoiModal").addEventListener("click", () => {
+  const name = document.getElementById("inputPoiName").value.trim() || "Custom Pin";
+  const key = document.getElementById("poiManagerSelect").value;
+  if (pendingCustomPoiCoords) {
+    userPois[key].push({ name, lat: pendingCustomPoiCoords.lat, lng: pendingCustomPoiCoords.lng });
+    saveState();
+    renderPoiList();
+    previewCurrentPoiCategory(true);
+    showToast(`Saved "${name}"`);
+  }
+  document.getElementById("modalAddPoi").classList.add("hidden");
+});
+
+// Share / Save / Load Modal
+document.getElementById("btnSaveLoad").addEventListener("click", () => {
+  document.getElementById("shareCodeBox").value = JSON.stringify({ drawnLayers, userPois });
+  document.getElementById("modalShare").classList.remove("hidden");
+});
+document.getElementById("btnCloseShare").addEventListener("click", () => {
+  document.getElementById("modalShare").classList.add("hidden");
+});
+document.getElementById("btnCopyState").addEventListener("click", () => {
+  copyTextFallback(document.getElementById("shareCodeBox").value);
+});
+document.getElementById("btnLoadState").addEventListener("click", () => {
+  try {
+    const parsed = JSON.parse(document.getElementById("shareCodeBox").value);
+    if (Array.isArray(parsed.drawnLayers)) drawnLayers = parsed.drawnLayers;
+    if (parsed.userPois) userPois = Object.assign(JSON.parse(JSON.stringify(DEFAULT_POIS)), parsed.userPois);
+    saveState();
+    renderAllQuestionLayers();
+    renderActiveLayersList();
+    renderPoiList();
+    document.getElementById("modalShare").classList.add("hidden");
+    showToast("Loaded board successfully!");
+  } catch (_) {
+    showToast("Invalid board JSON code.");
+  }
+});
+document.getElementById("btnDownloadJson").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify({ drawnLayers, userPois }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "hk-jetlag-s8-board.json";
+  a.click();
+});
+document.getElementById("fileImportJson").addEventListener("change", e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const parsed = JSON.parse(ev.target.result);
+      if (Array.isArray(parsed.drawnLayers)) drawnLayers = parsed.drawnLayers;
+      if (parsed.userPois) userPois = Object.assign(JSON.parse(JSON.stringify(DEFAULT_POIS)), parsed.userPois);
+      saveState();
+      renderAllQuestionLayers();
+      renderActiveLayersList();
+      renderPoiList();
+      document.getElementById("modalShare").classList.add("hidden");
+      showToast("Imported board file!");
+    } catch (_) {
+      showToast("Could not parse JSON file.");
+    }
+  };
+  reader.readAsText(file);
+});
+
+// Boot
+window.addEventListener("load", () => {
+  loadStateFromStorage();
+  initPoiManager();
+  renderQuestionForm();
+  renderAllQuestionLayers();
+  renderActiveLayersList();
+  refreshIcons();
+  map.invalidateSize();
+  setTimeout(() => map.invalidateSize(), 300);
+});
+
+window.addEventListener("resize", () => {
+  map.invalidateSize();
+});
+</script>
+</body>
+</html>
